@@ -5,7 +5,7 @@
 > conversational instructions, with no line-by-line human review. It works for the author and was tested against a live
 > Path of Building, but expect rough edges. Read the code before trusting it, keep backups of builds you care about
 > (the `snapshot_*` tools help), and use it at your own risk. Not affiliated with Grinding Gear Games or the Path of
-> Building Community.
+> Building Community fork.
 
 For **Path of Exile 2** only (not PoE1). An MCP server that lets Claude read and edit the build open in your **Path of Building (PoE2)** window.
 You can ask things like "path to Refocus", "import the character I last played", or "here is my gear, what should
