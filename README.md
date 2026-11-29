@@ -182,3 +182,7 @@ tests/                     drivers and live tests (see below)
 - **`tests\scenario.ps1`, `tests\account_import.ps1`:** end-to-end runs. The account test stubs the Path of Exile API calls with `tests\TestHooks.lua`, which is loaded only with `POB_MCP_DEBUG=1`.
 - **`tests\drive.py <cmd> '<json>'`:** call the bridge directly. From PowerShell, pipe the JSON in: `'{...}' | python tests\drive.py <cmd> -`.
 - **Every PowerShell call starts a fresh shell,** so set `$env:POB_MCP_PORT` in the same command, or you'll talk to the PoB on the default port.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
