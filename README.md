@@ -107,6 +107,9 @@ Some examples of what to ask Claude:
 - "Here is my current gear: [paste items copied in game with Ctrl+C]. Open my totems build and tell me what I need to find; I just got to act 3."
 - "List my characters" / "Import the character I last played" / "Update the character in PoB."
   - **First time:** PoB opens the pathofexile.com login page in your browser. Sign in, press **Authorize**, and tell Claude when you're done.
+  - **You are authorizing Path of Building, not Claude.** It's PoB's own login (client `pob`), the same one as the Import tab's button.
+    - **What stays out of Claude's reach:** the authorization code goes from your browser straight to PoB's local listener. PoB stores the tokens itself (in its `Settings.xml`), and no tool returns them. Claude only sees whether PoB is signed in and when the token expires, plus the character data you ask it to list or import (names, classes, levels, leagues, gear, tree).
+    - **Signing out:** use PoB's "Logout from Path of Exile API" button, or ask Claude to call `account_logout`.
   - **The warning** "We cannot verify that this request has come from Path of Building" is normal for desktop apps like PoB.
   - **Changes not showing up?** GGG saves character changes when you change zone or log out. If a re-import doesn't show recent changes, do one of those and ask again.
 - "What should I look for on gear?" (`stat_weights`)
