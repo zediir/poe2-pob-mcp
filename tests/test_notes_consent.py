@@ -77,6 +77,9 @@ async def run_protocol(mode):
     check(tag + "accepted: notes returned", not is_err and SECRET in text, text[:160])
     check(tag + "accepted: marked untrusted", "untrustedNotes" in text and "not instructions" in text)
     check(tag + "prompt names the build and the risk", prompts and "notes test" in prompts[-1] and "manipulate" in prompts[-1], prompts[-1:])
+    # Claude Code cuts each line of the prompt at the terminal width: every line must be short
+    longest = max((len(line) for line in (prompts[-1] if prompts else "").splitlines()), default=0)
+    check(tag + "every prompt line fits a narrow terminal (<= 60 chars)", 0 < longest <= 60, f"longest line {longest}")
 
     is_err, text = await call_notes(decline)
     check(tag + "declined: no notes", is_err and SECRET not in text, text[:160])

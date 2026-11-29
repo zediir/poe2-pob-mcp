@@ -93,13 +93,35 @@ async def _ask_notes_consent(name: str | None = None) -> Any:
     info = await _call("build_notes", name=name)
     if not info.get("notes"):
         return AcceptedElicitation(data=NotesConsent(share_notes=False))  # unused: the body returns "no notes"
+    # Claude Code shows each line of the message on one row and cuts it at the terminal width,
+    # so keep every line short.
     return Elicit(
-        f"Claude wants to read the notes of the build '{info.get('build')}' ({info.get('source')}, "
-        f"{info.get('length')} characters).\n\n"
-        "Build notes are written by whoever made the build. Notes from builds you got from the internet can contain "
-        "text meant to manipulate an AI. Share them only if you trust where this build came from.",
+        f"Share the notes of build '{_short(info.get('build'), 40)}' with Claude?\n"
+        f"From: {_short_source(info.get('source'))} ({info.get('length')} characters)\n"
+        "\n"
+        "Notes are written by the build's author.\n"
+        "Notes from builds found online can contain\n"
+        "text meant to manipulate an AI.\n"
+        "Share them only if you trust the source.",
         NotesConsent,
     )
+
+
+def _short(text: Any, limit: int) -> str:
+    text = str(text or "")
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _short_source(source: Any) -> str:
+    """'saved build file C:/.../Builds/totems.xml' -> 'saved build totems.xml'; an import link -> its site."""
+    source = str(source or "unknown")
+    if source.startswith("saved build file "):
+        return "saved build " + _short(source.replace("\\", "/").rsplit("/", 1)[-1], 40)
+    if source.startswith("imported from "):
+        link = source[len("imported from "):]
+        host = link.split("://", 1)[-1].split("/", 1)[0]
+        return "imported from " + _short(host, 40)
+    return _short(source, 50)
 
 
 @mcp.tool()
