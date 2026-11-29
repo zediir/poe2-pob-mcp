@@ -1,0 +1,48 @@
+Rarity: RARE
+Doom Knell
+Warpick
+LevelReq: 45
+Implicits: 0
++2 to Level of all Melee Skills
+85% increased Physical Damage
++30% to Fire Resistance
+Rarity: RARE
+Rampart Ward
+Splintered Tower Shield
+LevelReq: 30
+Implicits: 0
++60 to maximum Life
++35% to Cold Resistance
++30% to Lightning Resistance
+Rarity: RARE
+Titan Hide
+Rusted Cuirass
+LevelReq: 33
+Implicits: 0
++90 to maximum Life
++30% to Fire Resistance
++25% to Chaos Resistance
+Rarity: RARE
+Storm Loop
+Sapphire Ring
+LevelReq: 25
+Implicits: 1
++20% to Cold Resistance
++35% to Lightning Resistance
++40 to maximum Life
+Rarity: RARE
+Ember Loop
+Ruby Ring
+LevelReq: 25
+Implicits: 1
++20% to Fire Resistance
++30% to Cold Resistance
++40 to maximum Life
+Rarity: RARE
+Girdle of Might
+Plate Belt
+LevelReq: 30
+Implicits: 0
++70 to maximum Life
++30 to Strength
++25% to Lightning Resistance

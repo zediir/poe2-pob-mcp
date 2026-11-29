@@ -1,0 +1,12 @@
+# Design notes stay local
+DESIGN.md
+
+# Python
+host/.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+
+# Generated test output
+tests/*.out.txt
+tests/*.out.json

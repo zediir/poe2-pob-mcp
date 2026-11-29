@@ -1,0 +1,184 @@
+# pob-mcp
+
+An MCP server that lets Claude read and edit the build open in your **Path of Building (PoE2)** window.
+You can ask things like "path to Refocus", "import the character I last played", or "here is my gear, what should
+I look for at act 3?". Changes appear in the PoB window right away, and Ctrl+Z in PoB undoes them.
+
+```
+Claude ──stdio/MCP──▶ pob-mcp host (Python) ──127.0.0.1:49100, JSON lines + token──▶ bridge inside PoB
+```
+
+- **Bridge:** a small Lua add-on that runs inside the PoB GUI. It loads PoB's own `Launch.lua` unchanged and adds a localhost-only server. All calculations are PoB's own.
+- **Host:** a Python MCP server that Claude starts. It forwards each tool call to the bridge.
+
+Tested with Path of Building Community (PoE2) **0.23.1** on Windows 10.
+
+## Requirements
+
+- Windows 10 or 11
+- [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), installed with its installer (default folder: `%APPDATA%\Path of Building Community (PoE2)`)
+- Python 3.10 or newer, on `PATH`
+- [Claude Code](https://claude.com/claude-code), or another MCP client such as Claude Desktop
+
+## Installation
+
+1. **Get the code:**
+
+   ```powershell
+   git clone <this repository> pob-mcp
+   cd pob-mcp
+   ```
+
+2. **Run the installer** (PowerShell):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install.ps1
+   ```
+
+   It does four things:
+   - **Token:** creates a shared secret in `%APPDATA%\pob-mcp\token`, which the host and the bridge use to recognise each other.
+   - **Bridge files:** copies `bridge\PoBMCP.lua` and `bridge\PoBMCP\` into the PoB folder. PoB's own files are not changed.
+   - **Shortcuts:** creates **"Path of Building (PoE2) + Claude"** on the Desktop and in the Start Menu.
+   - **Host:** creates a Python virtual environment in `host\.venv`, installs the host into it, and prints the command for the next step.
+
+   If PoB is installed somewhere else, pass `-InstallDir "<PoB folder>"`. The folder must contain `Launch.lua`.
+
+3. **Register the server with Claude Code** (use the path the installer printed):
+
+   ```powershell
+   claude mcp add --scope user pob -- "<path to pob-mcp>\host\.venv\Scripts\pob-mcp.exe"
+   ```
+
+   For **Claude Desktop**, add this to `%APPDATA%\Claude\claude_desktop_config.json` instead:
+
+   ```json
+   {
+     "mcpServers": {
+       "pob": { "command": "<path to pob-mcp>\\host\\.venv\\Scripts\\pob-mcp.exe" }
+     }
+   }
+   ```
+
+4. **Start PoB with the "Path of Building (PoE2) + Claude" shortcut,** then restart Claude Code so it picks up the server.
+
+### Starting PoB
+
+- **Always use the "+ Claude" shortcut.** It runs `"Path of Building-PoE2.exe" "<PoB folder>\PoBMCP.lua"`. A PoB started the normal way has no bridge, and Claude can't reach it.
+- **If PoB isn't running** when Claude needs it, the host starts it through the shortcut's command.
+- **If PoB is running without the bridge,** the host says so instead of opening a second window. Close PoB and start it with the shortcut.
+
+### PoB updates
+
+- **PoB auto-updates leave the bridge alone.** The updater only replaces or deletes files listed in PoB's own manifest, and the bridge files aren't in it.
+- **After an update,** PoB restarts through the same script, so the bridge comes back.
+
+### Updating pob-mcp
+
+```powershell
+git pull
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -NoShortcut
+```
+
+Then restart PoB, and restart Claude Code if the tool list changed.
+
+### Uninstalling
+
+```powershell
+claude mcp remove pob -s user
+Remove-Item "$env:APPDATA\Path of Building Community (PoE2)\PoBMCP.lua"
+Remove-Item -Recurse "$env:APPDATA\Path of Building Community (PoE2)\PoBMCP"
+Remove-Item "$([Environment]::GetFolderPath('Desktop'))\Path of Building (PoE2) + Claude.lnk"
+Remove-Item "$([Environment]::GetFolderPath('StartMenu'))\Programs\Path of Building (PoE2) + Claude.lnk"
+Remove-Item -Recurse "$env:APPDATA\pob-mcp"   # token, log, snapshots
+```
+
+## Using it
+
+Some examples of what to ask Claude:
+
+- "Path to Refocus." Allocates the shortest path in the open tree.
+- "Here is my current gear: [paste items copied in game with Ctrl+C]. Open my totems build and tell me what I need to find; I just got to act 3."
+- "List my characters" / "Import the character I last played" / "Update the character in PoB."
+  - **First time:** PoB opens the pathofexile.com login page in your browser. Sign in, press **Authorize**, and tell Claude when you're done.
+  - **The warning** "We cannot verify that this request has come from Path of Building" is normal for desktop apps like PoB.
+  - **Changes not showing up?** GGG saves character changes when you change zone or log out. If a re-import doesn't show recent changes, do one of those and ask again.
+- "What should I look for on gear?" (`stat_weights`)
+- "What if I equip this ring?" (`whatif`)
+- "What's wrong with this build at act 3?" (`build_check`)
+- "Snapshot the build, then respec towards …", and "restore the snapshot".
+
+**Claude doesn't save anything without being asked.** Edits leave the build unsaved, just like manual edits. Opening or replacing a build with unsaved changes is refused until you say whether to save or discard them.
+
+## Tools
+
+| Area | Tools |
+|---|---|
+| Status | `pob_state`, `build_summary` (sidebar exactly as PoB shows it, warnings, skills, sets) |
+| Builds | `build_list` (search by name, class or skill), `build_open`, `build_new`, `build_save`, `build_set` (class/ascendancy/level), `ui_focus` |
+| Import/export | `build_load` (build code; pobb.in / poe.ninja / maxroll / poe2db / pastebin / rentry link; XML), `build_export` (code or XML) |
+| PoE account | `account_status`, `account_authorize`, `account_logout`, `characters_list`, `character_import` |
+| Stats | `stats_get`, `stats_search`, `ailments` |
+| Analysis (never changes the build) | `whatif` (passives, items, flasks/charms, config, act, level, combined), `stat_weights` (what each affix roll is worth, % DPS / % EHP), `anoint_rank`, `build_check` (severity-ranked issues, optionally for an act/level), `gear_compare` (pasted gear vs. the build's planned gear) |
+| Tree | `tree_get`, `tree_search`, `tree_path_to`, `tree_allocate`, `tree_deallocate`, `tree_connect` (several targets with shared paths, or a preview) |
+| Skills | `skills_list`, `skill_group_add`, `skill_group_edit` (enabled, include in Full DPS, label), `main_skill_set` (group, active skill, stat set, part, stages) |
+| Items | `items_equipped`, `item_parse`, `item_add` |
+| Config | `config_list`, `config_set` |
+| Safety | `snapshot_create`, `snapshot_list`, `snapshot_restore`, `batch` (several edits, all-or-nothing) |
+| Development | `bridge_reload` |
+
+Mutating tools wait for PoB's own recalculation and return `changes`: the before and after of headline stats. Item lines PoB can't read are reported as `unsupported`, because they count for nothing in PoB's numbers.
+
+## Configuration
+
+Set these as environment variables on the MCP server (e.g. `claude mcp add ... -e NAME=value`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `POB_MCP_PORT` | `49100` | Bridge port. Set it for PoB too, e.g. to run a test PoB next to your own. |
+| `POB_MCP_AUTOLAUNCH` | `1` | `0` = never start PoB automatically. |
+| `POB_MCP_INSTALL_DIR` | `%APPDATA%\Path of Building Community (PoE2)` | Where PoB and the bridge are installed. |
+| `POB_MCP_DEBUG` | unset | `1` = the bridge writes `%APPDATA%\pob-mcp\bridge-trace.log`. |
+
+Log: `%APPDATA%\pob-mcp\bridge.log`. Snapshots: `%APPDATA%\pob-mcp\snapshots\`.
+
+## Security
+
+- **Localhost only.** The bridge listens on `127.0.0.1`.
+- **Every request must carry the token** from `%APPDATA%\pob-mcp\token`. A connection that sends anything else is closed. This keeps other programs and web pages from driving PoB.
+- **There is no "run arbitrary Lua" command.** Only the named tools exist.
+- **Files are written only to:**
+  - PoB's build folder (when saving)
+  - `%APPDATA%\pob-mcp` (log, snapshots)
+- **Path of Exile sign-in uses PoB's own OAuth flow.** The tokens are stored by PoB itself, in its `Settings.xml`.
+
+## Workarounds for PoB bugs
+
+Path of Building 0.23.1 has two bugs that the bridge works around:
+- **Expired login crash.** An expired Path of Exile login crashes PoB's character download (`PoEAPI.lua:188`). The bridge checks the login first and asks you to sign in again instead.
+- **Stuck rate limiter.** That crash leaves PoB's request limiter blocking character lists until 2031. The bridge clears the stale entry.
+
+## Development
+
+```
+bridge/PoBMCP.lua          launcher: runs PoB's Launch.lua, then starts the bridge
+bridge/PoBMCP/Bridge.lua   server (PoB subscript), protocol, deferred replies   - changes need a PoB restart
+bridge/PoBMCP/Api.lua      core commands (state, builds, stats, tree, skills, items, config)
+bridge/PoBMCP/Account.lua  Path of Exile login and character import
+bridge/PoBMCP/Analysis.lua what-if, stat weights, anoints, build check, tree connect, snapshots, batch, import/export
+host/pob_mcp/              MCP server (Python, mcp SDK 2.x)
+tests/                     drivers and live tests (see below)
+```
+
+- **After editing `Api.lua`, `Account.lua` or `Analysis.lua`:** run `install.ps1 -NoShortcut -NoHost`, then call `bridge_reload`. No PoB restart is needed.
+- **Test against a separate PoB,** ideally a checkout of the PoB release tag you have installed. Install the bridge there with `install.ps1 -InstallDir <checkout>\src -NoShortcut`, then start it on another port:
+
+  ```powershell
+  $env:POB_MCP_PORT="49101"; $env:POB_MCP_DEBUG="1"
+  & "<checkout>\runtime\Path{space}of{space}Building-PoE2.exe" "<checkout>\src\PoBMCP.lua"
+  ```
+
+- **`tests\test_live.py`:** "state truthfulness" checks. Read-only tools must leave the build alone; edits must move stats; snapshot restore and failed batches must put the tree back; build codes must round-trip.
+- **`tests\test_two_clients.py`:** several clients connected at once.
+- **`tests\scenario.ps1`, `tests\account_import.ps1`:** end-to-end runs. The account test stubs the Path of Exile API calls with `tests\TestHooks.lua`, which is loaded only with `POB_MCP_DEBUG=1`.
+- **`tests\drive.py <cmd> '<json>'`:** call the bridge directly. From PowerShell, pipe the JSON in: `'{...}' | python tests\drive.py <cmd> -`.
+- **Every PowerShell call starts a fresh shell,** so set `$env:POB_MCP_PORT` in the same command, or you'll talk to the PoB on the default port.

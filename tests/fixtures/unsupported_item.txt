@@ -1,0 +1,14 @@
+Item Class: Rings
+Rarity: Rare
+Doom Band
+Ruby Ring
+--------
+Requires: Level 20
+--------
+Item Level: 40
+--------
++25% to Fire Resistance (implicit)
+--------
++40 to maximum Life
++3 to Banana Throwing
+12% increased Fire Damage and you dance whenever it rains

@@ -1,0 +1,73 @@
+Item Class: One Hand Maces
+Rarity: Rare
+Brood Thumper
+Wooden Club
+--------
+Physical Damage: 9-15 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.45
+--------
+Requires: Level 14, 25 Str
+--------
+Item Level: 22
+--------
+42% increased Physical Damage
++12% to Fire Resistance
++18 to maximum Life
+--------
+Item Class: Shields
+Rarity: Magic
+Sturdy Splintered Tower Shield of the Whelpling
+--------
+Block chance: 26%
+Armour: 31 (augmented)
+--------
+Requires: Level 8
+--------
+Item Level: 15
+--------
++14 to Armour
++11% to Lightning Resistance
+--------
+Item Class: Body Armours
+Rarity: Rare
+Grim Pelt
+Rusted Cuirass
+--------
+Armour: 72 (augmented)
+--------
+Item Level: 19
+--------
++38 to maximum Life
++15% to Cold Resistance
+24% increased Armour
+--------
+Item Class: Rings
+Rarity: Magic
+Ruby Ring of the Lynx
+--------
+Requires: Level 8
+--------
+Item Level: 12
+--------
++21% to Fire Resistance (implicit)
+--------
++8 to Dexterity
+--------
+Item Class: Rings
+Rarity: Normal
+Iron Ring
+--------
+Item Level: 3
+--------
+Adds 1 to 4 Physical Damage to Attacks (implicit)
+--------
+Item Class: Belts
+Rarity: Magic
+Healthy Rawhide Belt
+--------
+Item Level: 10
+--------
+Flasks gain 0.17 charges per Second (implicit)
+--------
++25 to maximum Life
