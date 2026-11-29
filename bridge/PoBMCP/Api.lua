@@ -646,27 +646,7 @@ function api.tree_path_to(args)
 	return afterRecalc(build, before, { node = nodeInfo(spec, node), pointsSpent = #path, path = path })
 end
 
-function api.tree_allocate(args)
-	local build = currentBuild()
-	local spec = build.spec
-	local before = headline(build)
-	local added, skipped = {}, {}
-	for _, ref in ipairs(args.nodes or {}) do
-		local node = resolveNode(spec, ref)
-		if spec.allocNodes[node.id] then
-			t_insert(skipped, { id = node.id, name = node.dn, reason = "already allocated" })
-		elseif not node.path then
-			t_insert(skipped, { id = node.id, name = node.dn, reason = "unreachable" })
-		else
-			local cost = #node.path
-			spec:AllocNode(node)
-			t_insert(added, { id = node.id, name = node.dn, pathCost = cost })
-		end
-	end
-	if #added > 0 then spec:AddUndoState() end
-	reveal(build, args, "TREE")
-	return afterRecalc(build, before, { allocated = added, skipped = skipped })
-end
+-- tree_allocate lives in Analysis.lua (shared-path allocation with optional preview)
 
 function api.tree_deallocate(args)
 	local build = currentBuild()
@@ -1438,7 +1418,7 @@ accountModule(api, {
 	strip = strip, currentBuild = currentBuild, headline = headline, diff = diff,
 })
 
--- What-if, stat weights, anoints, tree connect, snapshots, batch, health check, import
+-- Simulate, affix rank, anoint rank, build issues, ailment stats, tree_allocate, snapshots, edit batch, import/export
 local analysisModule = assert(loadfile(bridge.scriptDir .. "/PoBMCP/Analysis.lua"))()
 analysisModule(api, {
 	Defer = Defer, Fail = Fail, log = log, bridge = bridge,

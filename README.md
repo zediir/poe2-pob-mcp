@@ -112,9 +112,9 @@ Some examples of what to ask Claude:
     - **Signing out:** use PoB's "Logout from Path of Exile API" button, or ask Claude to call `account_logout`.
   - **The warning** "We cannot verify that this request has come from Path of Building" is normal for desktop apps like PoB.
   - **Changes not showing up?** GGG saves character changes when you change zone or log out. If a re-import doesn't show recent changes, do one of those and ask again.
-- "What should I look for on gear?" (`stat_weights`)
-- "What if I equip this ring?" (`whatif`)
-- "What's wrong with this build at act 3?" (`build_check`)
+- "What should I look for on gear?" (`affix_rank`)
+- "What if I equip this ring?" (`build_simulate`)
+- "What's wrong with this build at act 3?" (`build_issues`)
 - "Snapshot the build, then respec towards …", and "restore the snapshot".
 
 **Claude doesn't save anything without being asked.** Edits leave the build unsaved, just like manual edits. Opening or replacing a build with unsaved changes is refused until you say whether to save or discard them.
@@ -125,15 +125,15 @@ Some examples of what to ask Claude:
 |---|---|
 | Status | `pob_state`, `build_summary` (sidebar exactly as PoB shows it, warnings, skills, sets) |
 | Builds | `build_list` (search by name, class or skill), `build_open`, `build_new`, `build_save`, `build_set` (class/ascendancy/level), `ui_focus` |
-| Import/export | `build_load` (build code; pobb.in / poe.ninja / maxroll / poe2db / pastebin / rentry link; XML), `build_export` (code or XML) |
+| Import/export | `build_import` (build code; pobb.in / poe.ninja / maxroll / poe2db / pastebin / rentry link; XML), `build_export` (code or XML) |
 | PoE account | `account_status`, `account_authorize`, `account_logout`, `characters_list`, `character_import` |
-| Stats | `stats_get`, `stats_search`, `ailments` |
-| Analysis (never changes the build) | `whatif` (passives, items, flasks/charms, config, act, level, combined), `stat_weights` (what each affix roll is worth, % DPS / % EHP), `anoint_rank`, `build_check` (severity-ranked issues, optionally for an act/level), `gear_compare` (pasted gear vs. the build's planned gear) |
-| Tree | `tree_get`, `tree_search`, `tree_path_to`, `tree_allocate`, `tree_deallocate`, `tree_connect` (several targets with shared paths, or a preview) |
+| Stats | `stats_get`, `stats_search`, `ailment_stats` |
+| Analysis (never changes the build) | `build_simulate` (what-if: passives, items, flasks/charms, config, act, level, combined), `affix_rank` (what one roll of each affix is worth, % DPS / % EHP), `anoint_rank`, `build_issues` (severity-ranked problems, optionally for an act/level), `gear_compare` (pasted gear vs. the build's planned gear) |
+| Tree | `tree_get`, `tree_search`, `tree_path_to`, `tree_allocate` (one or more nodes with shared paths; `preview` option), `tree_deallocate` |
 | Skills | `skills_list`, `skill_group_add`, `skill_group_edit` (enabled, include in Full DPS, label), `main_skill_set` (group, active skill, stat set, part, stages) |
 | Items | `items_equipped`, `item_parse`, `item_add` |
 | Config | `config_list`, `config_set` |
-| Safety | `snapshot_create`, `snapshot_list`, `snapshot_restore`, `batch` (several edits, all-or-nothing) |
+| Safety | `snapshot_create`, `snapshot_list`, `snapshot_restore`, `build_edit_batch` (several edits, all-or-nothing) |
 | Development | `bridge_reload` |
 
 Mutating tools wait for PoB's own recalculation and return `changes`: the before and after of headline stats. Item lines PoB can't read are reported as `unsupported`, because they count for nothing in PoB's numbers.
@@ -174,7 +174,7 @@ bridge/PoBMCP.lua          launcher: runs PoB's Launch.lua, then starts the brid
 bridge/PoBMCP/Bridge.lua   server (PoB subscript), protocol, deferred replies   - changes need a PoB restart
 bridge/PoBMCP/Api.lua      core commands (state, builds, stats, tree, skills, items, config)
 bridge/PoBMCP/Account.lua  Path of Exile login and character import
-bridge/PoBMCP/Analysis.lua what-if, stat weights, anoints, build check, tree connect, snapshots, batch, import/export
+bridge/PoBMCP/Analysis.lua build_simulate, affix_rank, anoint_rank, build_issues, ailment_stats, tree_allocate, snapshots, edit batches, import/export
 host/pob_mcp/              MCP server (Python, mcp SDK 2.x)
 tests/                     drivers and live tests (see below)
 ```

@@ -130,9 +130,12 @@ async def tree_path_to(node: str, reveal: bool = True) -> dict[str, Any]:
 
 
 @mcp.tool()
-async def tree_allocate(nodes: list[str], reveal: bool = True) -> dict[str, Any]:
-    """Allocate several passive nodes (names or ids), each via its shortest path."""
-    return await _call("tree_allocate", nodes=nodes, reveal=reveal)
+async def tree_allocate(nodes: list[str], preview: bool = False, reveal: bool = True) -> dict[str, Any]:
+    """Allocate one or more passive nodes (names or ids). Paths are shared between targets (the target that is
+    currently cheapest to reach goes first), so it never costs more points than pathing to each in turn and
+    often less. Reports points spent (passive and ascendancy separately) and points saved by sharing paths.
+    preview=True only reports the cost and stat changes, without allocating."""
+    return await _call("tree_allocate", nodes=nodes, preview=preview, reveal=reveal)
 
 
 @mcp.tool()
@@ -243,27 +246,27 @@ async def config_set(values: dict[str, Any], reveal: bool = True) -> dict[str, A
 # --- analysis (never changes the build) -----------------------------------------
 
 @mcp.tool()
-async def whatif(addNodes: list[str] | None = None, removeNodes: list[str] | None = None, equip: str | None = None,
-                 slots: dict[str, str] | None = None, toggle: list[str] | None = None,
-                 config: dict[str, Any] | None = None, act: int | None = None, level: int | None = None,
-                 stats: list[str] | None = None) -> dict[str, Any]:
-    """Try changes WITHOUT applying them and report the stat changes (before/after/% for headline stats, plus
-    any output names in `stats`). addNodes: passives to path to (whole path counted); removeNodes: passives to
-    remove (with everything depending on them); equip: pasted item text (one or more items, `slots` forces slots
-    by position); toggle: flask/charm slots e.g. ["Flask 1"]; config: config options; act: campaign act
-    assumptions; level: character level. Combine freely."""
-    return await _call("whatif", addNodes=addNodes, removeNodes=removeNodes, equip=equip, slots=slots,
+async def build_simulate(addNodes: list[str] | None = None, removeNodes: list[str] | None = None,
+                         equip: str | None = None, slots: dict[str, str] | None = None, toggle: list[str] | None = None,
+                         config: dict[str, Any] | None = None, act: int | None = None, level: int | None = None,
+                         stats: list[str] | None = None) -> dict[str, Any]:
+    """Simulate changes WITHOUT applying them ("what if") and report the stat changes (before/after/% for
+    headline stats, plus any output names in `stats`). addNodes: passives to path to (whole path counted);
+    removeNodes: passives to remove (with everything depending on them); equip: pasted item text (one or more
+    items, `slots` forces slots by position); toggle: flask/charm slots e.g. ["Flask 1"]; config: config options;
+    act: campaign act assumptions; level: character level. Combine freely."""
+    return await _call("build_simulate", addNodes=addNodes, removeNodes=removeNodes, equip=equip, slots=slots,
                        toggle=toggle, config=config, act=act, level=level, stats=stats)
 
 
 @mcp.tool()
-async def stat_weights(focus: Literal["dps", "defence", "both"] = "both", slot: str | None = None,
-                       lines: list[str] | None = None) -> dict[str, Any]:
-    """What one typical high-tier roll of each common affix is worth to this build, as % DPS and % EHP, ranked.
-    Answers "what should I look for on gear". Measured by adding one line to a jewellery slot (or `slot`) with
-    the what-if calculator; the build is unchanged. Also lists affixes with no effect, resistances already capped,
-    and lines PoB can't read. `lines` measures your own mod lines instead of the standard list."""
-    return await _call("stat_weights", focus=focus, slot=slot, lines=lines)
+async def affix_rank(focus: Literal["dps", "defence", "both"] = "both", slot: str | None = None,
+                     lines: list[str] | None = None) -> dict[str, Any]:
+    """Rank common affixes by what one typical high-tier roll of each is worth to this build, as % DPS and % EHP.
+    Answers "what should I look for on gear". Measured by adding one line to a jewellery slot (or `slot`) in a
+    simulation; the build is unchanged. Also lists affixes with no effect, resistances already capped, and lines
+    PoB can't read. `lines` ranks your own mod lines instead of the standard list."""
+    return await _call("affix_rank", focus=focus, slot=slot, lines=lines)
 
 
 @mcp.tool()
@@ -275,29 +278,22 @@ async def anoint_rank(focus: Literal["dps", "defence", "both"] = "dps", limit: i
 
 
 @mcp.tool()
-async def ailments() -> dict[str, Any]:
+async def ailment_stats() -> dict[str, Any]:
     """The main skill's ailments (ignite, poison, bleed, shock, chill, freeze, electrocute, pin, stun, daze):
     which it can inflict and PoB's calculated chances, magnitudes and DPS for each."""
-    return await _call("ailments")
+    return await _call("ailment_stats")
 
 
 @mcp.tool()
-async def build_check(act: int | None = None, level: int | None = None) -> dict[str, Any]:
-    """Health check of the open build: severity-ranked issues (PoB's own warnings, uncapped/negative resistances,
-    unmet attribute requirements, over-reserved spirit/mana, no main-skill damage, low life pool, items and gems
-    above the character's level, item lines PoB can't read). act/level evaluate under campaign assumptions
-    without changing the build."""
-    return await _call("build_check", act=act, level=level)
+async def build_issues(act: int | None = None, level: int | None = None) -> dict[str, Any]:
+    """Severity-ranked problems with the open build: PoB's own warnings, uncapped/negative resistances, unmet
+    attribute requirements, over-reserved spirit/mana, no main-skill damage, low life pool, items and gems above
+    the character's level, item lines PoB can't read. act/level evaluate under campaign assumptions without
+    changing the build."""
+    return await _call("build_issues", act=act, level=level)
 
 
-# --- tree, snapshots, batch, import/export ---------------------------------------
-
-@mcp.tool()
-async def tree_connect(nodes: list[str], preview: bool = False) -> dict[str, Any]:
-    """Allocate several passive nodes with fewer points than pathing to each in turn: always takes the target
-    that is currently cheapest to reach, so paths are shared. Reports points spent and points saved versus the
-    given order. preview=True only reports the cost and stat changes, without allocating."""
-    return await _call("tree_connect", nodes=nodes, preview=preview)
+# --- snapshots, edit batches, import/export --------------------------------------
 
 
 @mcp.tool()
@@ -321,21 +317,21 @@ async def snapshot_restore(name: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-async def batch(ops: list[dict[str, Any]], atomic: bool = True) -> dict[str, Any]:
-    """Apply several edits in order: ops = [{"cmd": "tree_path_to", "args": {"node": "Refocus"}}, ...]. Allowed
-    cmds: tree_path_to, tree_allocate, tree_deallocate, tree_connect, skill_group_add, skill_group_edit,
+async def build_edit_batch(ops: list[dict[str, Any]], atomic: bool = True) -> dict[str, Any]:
+    """Apply several build edits in order: ops = [{"cmd": "tree_path_to", "args": {"node": "Refocus"}}, ...].
+    Allowed cmds: tree_path_to, tree_allocate, tree_deallocate, skill_group_add, skill_group_edit,
     main_skill_set, item_add, config_set, build_set. atomic=True (default): if any op fails, the build is
     restored to how it was before the batch."""
-    return await _call("batch", _timeout=310, ops=ops, atomic=atomic)
+    return await _call("build_edit_batch", _timeout=310, ops=ops, atomic=atomic)
 
 
 @mcp.tool()
-async def build_load(code: str | None = None, url: str | None = None, xml: str | None = None, name: str | None = None,
-                     onUnsaved: Literal["save", "discard"] | None = None) -> dict[str, Any]:
-    """Open a build from a PoB build code, a link (pobb.in, poe.ninja, maxroll, poe2db, pastebin, rentry) or XML,
-    as a new unsaved build in the PoB window. Fails with UNSAVED_CHANGES if the open build has unsaved edits,
-    unless onUnsaved is given (ask the user first)."""
-    return await _call("build_load", code=code, url=url, xml=xml, name=name, onUnsaved=onUnsaved)
+async def build_import(code: str | None = None, url: str | None = None, xml: str | None = None,
+                       name: str | None = None, onUnsaved: Literal["save", "discard"] | None = None) -> dict[str, Any]:
+    """Import a build from a PoB build code, a link (pobb.in, poe.ninja, maxroll, poe2db, pastebin, rentry) or XML,
+    as a new unsaved build in the PoB window. (To open a saved build, use build_open.) Fails with UNSAVED_CHANGES
+    if the open build has unsaved edits, unless onUnsaved is given (ask the user first)."""
+    return await _call("build_import", code=code, url=url, xml=xml, name=name, onUnsaved=onUnsaved)
 
 
 @mcp.tool()

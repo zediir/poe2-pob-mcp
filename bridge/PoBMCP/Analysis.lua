@@ -1,5 +1,5 @@
--- pob-mcp: analysis commands that read the open build without changing it (what-if, stat weights, anoints,
--- health check) plus tree connect, snapshots, batch edits and build import/export.
+-- pob-mcp: analysis commands that read the open build without changing it (build_simulate, affix_rank, anoint_rank,
+-- build_issues, ailment_stats) plus multi-node tree allocation, snapshots, edit batches and build import/export.
 
 return function(api, h)
 
@@ -151,10 +151,10 @@ local function countSet(set)
 end
 
 ---------------------------------------------------------------------------
--- What-if
+-- build_simulate: try changes without applying them
 ---------------------------------------------------------------------------
 
-function api.whatif(args)
+function api.build_simulate(args)
 	local build = currentBuild()
 	local spec, itemsTab = build.spec, build.itemsTab
 	local override, applied = {}, {}
@@ -236,7 +236,7 @@ function api.whatif(args)
 end
 
 ---------------------------------------------------------------------------
--- Stat weights
+-- affix_rank: what one typical roll of each affix is worth to this build
 ---------------------------------------------------------------------------
 
 -- One typical high-tier roll per affix (PoE2 wording). Each is measured as an extra line on a jewellery
@@ -297,7 +297,7 @@ local PROBES = {
 
 local CARRIER_SLOTS = { "Amulet", "Ring 1", "Ring 2", "Belt" }
 
-function api.stat_weights(args)
+function api.affix_rank(args)
 	local build = currentBuild()
 	local itemsTab = build.itemsTab
 	local slotName = args.slot
@@ -386,7 +386,7 @@ function api.stat_weights(args)
 end
 
 ---------------------------------------------------------------------------
--- Tree: connect several targets cheaply
+-- Tree: allocate several targets with shared paths
 ---------------------------------------------------------------------------
 
 -- Passive and ascendancy points in use, as PoB counts them
@@ -424,30 +424,43 @@ local function allocateInOrder(spec, targets)
 	end
 end
 
-function api.tree_connect(args)
+-- Allocate passive nodes, sharing paths between targets: always the target that is currently cheapest to reach
+-- first. Never costs more than allocating in the given order, often less. preview=true only reports.
+function api.tree_allocate(args)
 	local build = currentBuild()
 	local spec = build.spec
-	local targets = {}
-	for _, ref in ipairs(args.nodes or {}) do t_insert(targets, h.resolveNode(spec, ref)) end
-	if #targets == 0 then Fail("BAD_ARGS", "pass nodes: names or ids") end
+	local targets, alreadyAllocated = {}, {}
+	for _, ref in ipairs(args.nodes or {}) do
+		local node = h.resolveNode(spec, ref)
+		if spec.allocNodes[node.id] then
+			t_insert(alreadyAllocated, { id = node.id, name = node.dn })
+		else
+			t_insert(targets, node)
+		end
+	end
+	if #targets == 0 and #alreadyAllocated == 0 then Fail("BAD_ARGS", "pass nodes: names or ids") end
 	local startUsed, startAsc = pointCounts(spec)
 	local undoState = spec:CreateUndoState()
 	local specFlag = spec.modFlag
 
-	-- Cost if allocated in the order given (what tree_allocate does), for comparison
+	-- Cost if allocated one by one in the order given, for comparison
 	allocateInOrder(spec, targets)
-	local naiveUsed, naiveAsc = pointCounts(spec)
+	local naiveUsed = pointCounts(spec)
 	spec:RestoreUndoState(undoState)
 
 	local order, unreachable = allocateGreedy(spec, targets)
 	local used, asc = pointCounts(spec)
 	local res = {
-		order = order,
-		pointsSpent = used - startUsed, ascendancyPointsSpent = asc - startAsc,
-		pointsIfAllocatedInGivenOrder = naiveUsed - startUsed,
-		pointsSaved = (naiveUsed - startUsed) - (used - startUsed),
+		allocated = order,
+		alreadyAllocated = #alreadyAllocated > 0 and alreadyAllocated or nil,
 		unreachable = #unreachable > 0 and unreachable or nil,
+		pointsSpent = used - startUsed, ascendancyPointsSpent = asc - startAsc,
+		pointsSavedBySharingPaths = (naiveUsed - startUsed) - (used - startUsed),
 	}
+	if #order == 0 then
+		spec.modFlag = specFlag
+		return res
+	end
 	if args.preview then
 		-- Measure the result with the what-if calculator, then put the tree back exactly
 		local newNodes = {}
@@ -472,7 +485,7 @@ function api.tree_connect(args)
 end
 
 ---------------------------------------------------------------------------
--- Snapshots and batch edits
+-- Snapshots and edit batches
 ---------------------------------------------------------------------------
 
 local function buildXml(build)
@@ -588,7 +601,7 @@ function api.snapshot_restore(args)
 end
 
 local BATCH_COMMANDS = {
-	tree_path_to = true, tree_allocate = true, tree_deallocate = true, tree_connect = true,
+	tree_path_to = true, tree_allocate = true, tree_deallocate = true,
 	skill_group_add = true, skill_group_edit = true, main_skill_set = true,
 	item_add = true, config_set = true, build_set = true,
 }
@@ -602,12 +615,12 @@ local function errText(err)
 	return tostring(err)
 end
 
-function api.batch(args)
+function api.build_edit_batch(args)
 	local build = currentBuild()
 	local ops = args.ops or Fail("BAD_ARGS", "pass ops: [{cmd, args}, ...]")
 	for i, op in ipairs(ops) do
 		if not BATCH_COMMANDS[op.cmd] then
-			Fail("BAD_ARGS", s_format("op %d: '%s' can't be batched (allowed: tree_*, skill_group_*, main_skill_set, item_add, config_set, build_set)", i, tostring(op.cmd)))
+			Fail("BAD_ARGS", s_format("op %d: '%s' can't be batched (allowed: tree_path_to, tree_allocate, tree_deallocate, skill_group_*, main_skill_set, item_add, config_set, build_set)", i, tostring(op.cmd)))
 		end
 	end
 	local atomic = args.atomic ~= false
@@ -650,7 +663,7 @@ function api.batch(args)
 end
 
 ---------------------------------------------------------------------------
--- Build health check
+-- build_issues: severity-ranked problems
 ---------------------------------------------------------------------------
 
 local SEVERITY = { critical = 1, warning = 2, info = 3 }
@@ -733,7 +746,7 @@ local function checkIssues(build)
 	}
 end
 
-function api.build_check(args)
+function api.build_issues(args)
 	local build = currentBuild()
 	local issues, summary
 	if args.act or args.level then
@@ -778,7 +791,7 @@ local function loadXmlAsNewBuild(xml, name)
 	end)
 end
 
-function api.build_load(args)
+function api.build_import(args)
 	h.guardUnsaved(currentBuild(true), args.onUnsaved)
 	local name = args.name or "Imported build"
 	if args.xml then
@@ -829,7 +842,7 @@ end
 
 local AILMENTS = { "Ignite", "Poison", "Bleed", "Shock", "Chill", "Freeze", "Electrocute", "Pin", "Stun", "Daze", "CorruptingBlood" }
 
-function api.ailments()
+function api.ailment_stats()
 	local build = currentBuild()
 	local out = outputOf(build)
 	local env = build.calcsTab.mainEnv
