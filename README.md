@@ -1,11 +1,11 @@
-# pob-mcp
+# poe2-pob-mcp
 
-An MCP server that lets Claude read and edit the build open in your **Path of Building (PoE2)** window.
+For **Path of Exile 2** only (not PoE1). An MCP server that lets Claude read and edit the build open in your **Path of Building (PoE2)** window.
 You can ask things like "path to Refocus", "import the character I last played", or "here is my gear, what should
 I look for at act 3?". Changes appear in the PoB window right away, and Ctrl+Z in PoB undoes them.
 
 ```
-Claude ──stdio/MCP──▶ pob-mcp host (Python) ──127.0.0.1:49100, JSON lines + token──▶ bridge inside PoB
+Claude ──stdio/MCP──▶ poe2-pob-mcp host (Python) ──127.0.0.1:49100, JSON lines + token──▶ bridge inside PoB
 ```
 
 - **Bridge:** a small Lua add-on that runs inside the PoB GUI. It loads PoB's own `Launch.lua` unchanged and adds a localhost-only server. All calculations are PoB's own.
@@ -25,8 +25,8 @@ Tested with Path of Building Community (PoE2) **0.23.1** on Windows 10.
 1. **Get the code:**
 
    ```powershell
-   git clone <this repository> pob-mcp
-   cd pob-mcp
+   git clone https://github.com/zediir/poe2-pob-mcp.git
+   cd poe2-pob-mcp
    ```
 
 2. **Run the installer** (PowerShell):
@@ -46,7 +46,7 @@ Tested with Path of Building Community (PoE2) **0.23.1** on Windows 10.
 3. **Register the server with Claude Code** (use the path the installer printed):
 
    ```powershell
-   claude mcp add --scope user pob -- "<path to pob-mcp>\host\.venv\Scripts\pob-mcp.exe"
+   claude mcp add --scope user pob -- "<path to poe2-pob-mcp>\host\.venv\Scripts\pob-mcp.exe"
    ```
 
    For **Claude Desktop**, add this to `%APPDATA%\Claude\claude_desktop_config.json` instead:
@@ -54,7 +54,7 @@ Tested with Path of Building Community (PoE2) **0.23.1** on Windows 10.
    ```json
    {
      "mcpServers": {
-       "pob": { "command": "<path to pob-mcp>\\host\\.venv\\Scripts\\pob-mcp.exe" }
+       "pob": { "command": "<path to poe2-pob-mcp>\\host\\.venv\\Scripts\\pob-mcp.exe" }
      }
    }
    ```
@@ -72,7 +72,7 @@ Tested with Path of Building Community (PoE2) **0.23.1** on Windows 10.
 - **PoB auto-updates leave the bridge alone.** The updater only replaces or deletes files listed in PoB's own manifest, and the bridge files aren't in it.
 - **After an update,** PoB restarts through the same script, so the bridge comes back.
 
-### Updating pob-mcp
+### Updating poe2-pob-mcp
 
 ```powershell
 git pull

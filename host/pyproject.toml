@@ -1,5 +1,5 @@
 [project]
-name = "pob-mcp"
+name = "poe2-pob-mcp"
 version = "0.1.0"
 description = "MCP server that reads and edits the build open in Path of Building (PoE2)"
 requires-python = ">=3.10"
