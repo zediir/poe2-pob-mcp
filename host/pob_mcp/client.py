@@ -140,10 +140,18 @@ class BridgeClient:
         raise AssertionError("unreachable")
 
     def _read_line(self, sock: socket.socket) -> dict[str, Any]:
-        while b"\n" not in self._buf:
+        # Collect chunks and only search the new one for the newline: replies can be megabytes (XML export)
+        chunks = [self._buf] if self._buf else []
+        end = self._buf.find(b"\n")
+        while end < 0:
             chunk = sock.recv(1 << 16)
             if not chunk:
+                self._buf = b"".join(chunks)
                 raise ConnectionError("bridge closed the connection")
-            self._buf += chunk
-        line, self._buf = self._buf.split(b"\n", 1)
+            end = chunk.find(b"\n")
+            chunks.append(chunk)
+            if end >= 0:
+                end += sum(len(c) for c in chunks) - len(chunk)
+        data = b"".join(chunks)
+        line, self._buf = data[:end], data[end + 1:]
         return json.loads(line)

@@ -8,6 +8,10 @@ local strip, isFinite, currentBuild, outputOf = h.strip, h.isFinite, h.currentBu
 local headline, headlineOf, diff, recalcNow = h.headline, h.headlineOf, h.diff, h.recalcNow
 local t_insert, t_sort, s_format = table.insert, table.sort, string.format
 
+-- Long rankings run in slices of this many ms per frame. Each slice ends with one PoB frame (~15 ms), so a
+-- bigger slice wastes less time on frames; 100 ms keeps the window usable (about 9 frames a second).
+local FRAME_BUDGET_MS = 100
+
 ---------------------------------------------------------------------------
 -- Shared helpers
 ---------------------------------------------------------------------------
@@ -82,7 +86,8 @@ local function withTemporaryState(build, opts, fn)
 			end
 			itemsTab:SetActiveItemSet(newSet.id, true)
 		end
-		recalcNow(build)
+		-- Only the main output: what fn() reads. The full recalculation below restores everything else.
+		h.recalcMainOnly(build)
 		return fn()
 	end) }
 	-- Restore
@@ -99,11 +104,15 @@ local function withTemporaryState(build, opts, fn)
 	build.characterLevel, build.characterLevelAutoMode = saved.level, saved.levelAuto
 	build.controls.characterLevel:SetText(build.characterLevel)
 	configTab:UpdateControls()
+	-- Recalculate the restored state now (the next command must not see the temporary one), and do the rest of
+	-- what PoB's frame would do for buildFlag here, so the frame doesn't run the same full recalculation again
 	recalcNow(build)
+	build.buildFlag = false
+	build.outputRevision = build.outputRevision + 1
+	build:RefreshStatList()
 	local f = saved.flags
 	itemsTab.modFlag, configTab.modFlag, build.modFlag, build.skillsTab.modFlag, build.spec.modFlag =
 		f.items, f.config, f.build, f.skills, f.spec
-	build.buildFlag = true -- let the GUI refresh its sidebar from the restored state
 	if not results[1] then error(results[2], 0) end
 	return unpack(results, 2, table.maxn(results))
 end
@@ -201,8 +210,8 @@ function api.build_simulate(args)
 	if args.level then applied.level = args.level end
 	if not next(applied) then Fail("BAD_ARGS", "nothing to try: pass addNodes, removeNodes, equip, toggle, config, act or level") end
 
-	local calcFunc = build.calcsTab:GetMiscCalculator()
-	local beforeOut = calcFunc({}, true)
+	-- The calculator's own base output is what calcFunc({}, true) would compute again
+	local calcFunc, beforeOut = build.calcsTab:GetMiscCalculator()
 	local before = headlineOf(beforeOut, build.characterLevel)
 	local beforeStats = pickStats(beforeOut, args.stats)
 
@@ -344,7 +353,7 @@ function api.affix_rank(args)
 	return Defer(function()
 		-- Spread the probes over frames so the PoB window stays responsive
 		local started = GetTime()
-		while idx <= #probes and GetTime() - started < 40 do
+		while idx <= #probes and GetTime() - started < FRAME_BUDGET_MS do
 			local p = probes[idx]
 			idx = idx + 1
 			local item = new("Item", raw .. "\n" .. p.line)
@@ -446,13 +455,18 @@ function api.tree_allocate(args)
 	local undoState = spec:CreateUndoState()
 	local specFlag = spec.modFlag
 
-	-- Cost if allocated one by one in the order given, for comparison
-	allocateInOrder(spec, targets)
-	local naiveUsed = pointCounts(spec)
-	spec:RestoreUndoState(undoState)
+	-- Cost if allocated one by one in the order given, for comparison. Every allocation and restore rebuilds
+	-- the tree's paths, so skip it for a single target, where both orders are the same.
+	local naiveUsed
+	if #targets > 1 then
+		allocateInOrder(spec, targets)
+		naiveUsed = pointCounts(spec)
+		spec:RestoreUndoState(undoState)
+	end
 
 	local order, unreachable = allocateGreedy(spec, targets)
 	local used, asc = pointCounts(spec)
+	naiveUsed = naiveUsed or used
 	local res = {
 		allocated = order,
 		alreadyAllocated = #alreadyAllocated > 0 and alreadyAllocated or nil,
@@ -476,8 +490,7 @@ function api.tree_allocate(args)
 		for id, node in pairs(newNodes) do
 			if not spec.allocNodes[id] then override.addNodes[node] = true end
 		end
-		local calcFunc = build.calcsTab:GetMiscCalculator()
-		local base = calcFunc({}, true)
+		local calcFunc, base = build.calcsTab:GetMiscCalculator()
 		local after = calcFunc(override, true)
 		res.preview = true
 		res.changes = diffPct(headlineOf(base, build.characterLevel), headlineOf(after, build.characterLevel))
@@ -931,24 +944,31 @@ function api.anoint_rank(args)
 	end
 	t_sort(candidates, function(a, b) return a.dn < b.dn end)
 
-	local calcFunc = build.calcsTab:GetMiscCalculator()
-	local baseOut = calcFunc({}, true)
+	local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
 	local baseDps, dpsMetric = dpsOf(baseOut)
 	local baseEhp = baseOut.TotalEHP or 0
 	local measured, idx = {}, 1
+	-- Notables with the same modifiers (node.modKey) give the same result, as PoB's own node-power pass
+	-- assumes. That includes the ~100 whose stats PoB doesn't model (empty modKey), which share one calculation.
+	local byModKey = {}
 
 	return Defer(function()
 		local started = GetTime()
-		while idx <= #candidates and GetTime() - started < 40 do
+		while idx <= #candidates and GetTime() - started < FRAME_BUDGET_MS do
 			local node = candidates[idx]
 			idx = idx + 1
-			local copy = new("Item", raw)
-			while #copy.enchantModLines > 0 do table.remove(copy.enchantModLines, 1) end
-			t_insert(copy.enchantModLines, 1, { enchant = true, line = "Allocates " .. node.dn })
-			copy:BuildAndParseRaw()
-			local out = calcFunc({ repItem = copy, repSlotName = slotName }, true)
-			local dpsPct = pctChange(baseDps, dpsOf(out)) or 0
-			local ehpPct = pctChange(baseEhp, out.TotalEHP or 0) or 0
+			local key = node.modKey or ""
+			local cached = byModKey[key]
+			if not cached then
+				local copy = new("Item", raw)
+				while #copy.enchantModLines > 0 do table.remove(copy.enchantModLines, 1) end
+				t_insert(copy.enchantModLines, 1, { enchant = true, line = "Allocates " .. node.dn })
+				copy:BuildAndParseRaw()
+				local out = calcFunc({ repItem = copy, repSlotName = slotName }, true)
+				cached = { pctChange(baseDps, dpsOf(out)) or 0, pctChange(baseEhp, out.TotalEHP or 0) or 0 }
+				byModKey[key] = cached
+			end
+			local dpsPct, ehpPct = cached[1], cached[2]
 			if math.abs(dpsPct) >= 0.05 or math.abs(ehpPct) >= 0.05 then
 				local recipe = {}
 				for _, r in ipairs(node.recipe) do t_insert(recipe, (tostring(r):gsub("Distilled", ""):gsub("^%s+", ""))) end

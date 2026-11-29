@@ -221,7 +221,8 @@ local function handleLine(client, line)
 	if res:sub(1, #deferPrefix) == deferPrefix then
 		local key = res:sub(#deferPrefix + 1)
 		repeat
-			socket.sleep(0.02)
+			-- Short: a deferred result is ready right after one of PoB's frames, and a poll is a trivial sub-call
+			socket.sleep(0.005)
 			res = PoBMCP_Poll(key)
 		until res ~= waitMark
 		if type(res) ~= "string" then return false end

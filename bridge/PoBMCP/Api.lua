@@ -141,6 +141,20 @@ local function recalcNow(build)
 	build.calcsTab:BuildOutput()
 end
 
+-- Cheaper variant for temporary states that only read the main output (outputOf): BuildOutput also builds the
+-- Calcs tab environment and the node/misc calculators, more than twice the work. The caller must run
+-- recalcNow (or let PoB's frame recalculate) after restoring the real state.
+local function recalcMainOnly(build)
+	local calcsTab = build.calcsTab
+	build.configTab:BuildModList()
+	wipeGlobalCache()
+	for _, node in pairs(build.spec.nodes) do
+		node.finalModList = node.modList -- as BuildOutput does before its main pass
+	end
+	calcsTab.mainEnv = calcsTab.calcs.buildOutput(build, "MAIN")
+	calcsTab.mainOutput = calcsTab.mainEnv.player.output
+end
+
 local function modLines(item, list)
 	local out = {}
 	for _, modLine in ipairs(list or {}) do
@@ -298,6 +312,9 @@ local function listBuilds()
 	return list
 end
 
+-- build_list's per-file results, keyed by path: { modified = <file time>, info = <parseBuildFile result> }
+local buildInfoCache = {}
+
 -- Matches on build name, folder, class, ascendancy and skill names (case-insensitive substring, all words must match)
 local function matchBuild(entry, info, query)
 	local hay = table.concat({ entry.name, entry.folder or "", info.class or "", info.ascendancy or "", table.concat(info.skills or {}, " ") }, " "):lower()
@@ -312,13 +329,18 @@ function api.build_list(args)
 	local query = args.query and args.query:match("%S") and args.query or nil
 	local limit = args.limit or 50
 	local res = {}
+	local cache = {}
 	for _, entry in ipairs(listBuilds()) do
-		local info = parseBuildFile(entry.path) or {}
+		-- Reading and scanning every file is most of the cost: reuse what was read while the file is unchanged
+		local hit = buildInfoCache[entry.path]
+		local info = hit and hit.modified == entry.modified and hit.info or parseBuildFile(entry.path) or {}
+		cache[entry.path] = { modified = entry.modified, info = info }
 		if not query or matchBuild(entry, info, query) then
 			entry.class, entry.ascendancy, entry.level, entry.skills = info.class, info.ascendancy, info.level, info.skills
 			t_insert(res, entry)
 		end
 	end
+	buildInfoCache = cache -- only builds that still exist
 	t_sort(res, function(a, b) return (a.modified or 0) > (b.modified or 0) end)
 	while #res > limit do table.remove(res) end
 	local current = currentBuild(true)
@@ -384,11 +406,12 @@ end
 
 function api.build_open(args)
 	local path = args.path
+	local builds = listBuilds()
 	if not path then
 		if not args.name then Fail("BAD_ARGS", "pass name or path") end
 		local wanted = args.name:lower()
 		local exact, partial = {}, {}
-		for _, entry in ipairs(listBuilds()) do
+		for _, entry in ipairs(builds) do
 			local n = entry.name:lower()
 			if n == wanted or (entry.folder and (entry.folder .. "/" .. entry.name):lower() == wanted) then
 				t_insert(exact, entry)
@@ -409,7 +432,7 @@ function api.build_open(args)
 	-- later build_save would then overwrite that file.
 	local function norm(p) return tostring(p):gsub("\\", "/"):lower() end
 	local known
-	for _, entry in ipairs(listBuilds()) do
+	for _, entry in ipairs(builds) do
 		if norm(entry.path) == norm(path) then known = entry.path break end
 	end
 	if not known then
@@ -1380,7 +1403,7 @@ function api.gear_compare(args)
 			build.characterLevel = math.floor(clampNumber(args.level, 1, 100, "level"))
 			build.characterLevelAutoMode = false
 		end
-		recalcNow(build)
+		recalcMainOnly(build)
 		local planned = snapshotStats(build)
 
 		-- Scratch item set with the pasted gear
@@ -1392,7 +1415,7 @@ function api.gear_compare(args)
 			t_insert(added, a.item)
 		end
 		itemsTab:SetActiveItemSet(newSet.id, true)
-		recalcNow(build)
+		recalcMainOnly(build)
 		local current = snapshotStats(build)
 
 		-- Per-slot comparison: current (pasted) vs planned (original set)
@@ -1488,6 +1511,7 @@ analysisModule(api, {
 	Defer = Defer, Fail = Fail, log = log, bridge = bridge,
 	strip = strip, isFinite = isFinite, currentBuild = currentBuild, outputOf = outputOf,
 	headline = headline, headlineOf = headlineOf, diff = diff, afterRecalc = afterRecalc, recalcNow = recalcNow,
+	recalcMainOnly = recalcMainOnly,
 	reveal = reveal, itemSummary = itemSummary, unsupportedLines = unsupportedLines,
 	parseItems = parseItems, assignSlots = assignSlots, applyConfigValues = applyConfigValues,
 	actAssumptions = actAssumptions, findNodes = findNodes, resolveNode = resolveNode, nodeInfo = nodeInfo,
