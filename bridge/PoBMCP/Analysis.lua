@@ -466,8 +466,10 @@ function api.tree_allocate(args)
 	end
 	if args.preview then
 		-- Measure the result with the what-if calculator, then put the tree back exactly
+		-- Attribute nodes on the path got their attribute (e.g. +5 Strength) by PoB rewriting the tree node in
+		-- place; the restore below rewrites it back. spec.hashOverrides holds a separate copy with the choice.
 		local newNodes = {}
-		for id, node in pairs(spec.allocNodes) do newNodes[id] = node end
+		for id, node in pairs(spec.allocNodes) do newNodes[id] = spec.hashOverrides[id] or node end
 		spec:RestoreUndoState(undoState)
 		spec.modFlag = specFlag
 		local override = { addNodes = {} }
