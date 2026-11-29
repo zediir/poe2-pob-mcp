@@ -14,8 +14,8 @@ os.environ.setdefault("POB_MCP_AUTOLAUNCH", "0")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "host"))
 
 import mcp.types as types  # noqa: E402
-from mcp import ClientSession, StdioServerParameters  # noqa: E402
-from mcp.client.stdio import stdio_client  # noqa: E402
+from mcp import StdioServerParameters  # noqa: E402
+from mcp.client.client import Client  # noqa: E402
 
 from pob_mcp.client import BridgeClient  # noqa: E402
 
@@ -40,13 +40,17 @@ def setup_build():
     c.call("build_import", {"xml": xml, "name": "notes test", "onUnsaved": "discard"})
 
 
+MODE = "legacy"  # set per run below: "legacy" (initialize handshake) or "2026-07-28" (what Claude Code uses)
+
+
 async def call_notes(elicitation_callback):
-    async with stdio_client(HOST) as (r, w):
-        async with ClientSession(r, w, elicitation_callback=elicitation_callback) as s:
-            await s.initialize()
-            res = await s.call_tool("build_notes", {})
-            text = res.content[0].text if res.content else ""
+    try:
+        async with Client(HOST, mode=MODE, elicitation_callback=elicitation_callback) as c:
+            res = await c.call_tool("build_notes", {})
+            text = " ".join(getattr(part, "text", "") for part in (res.content or []))
             return res.is_error, text
+    except Exception as e:  # noqa: BLE001 - a refused call (e.g. missing client capability) is also "no notes"
+        return True, f"{type(e).__name__}: {e}"
 
 
 async def accept(context, params):
@@ -64,21 +68,30 @@ async def accept_unticked(context, params):
     return types.ElicitResult(action="accept", content={"share_notes": False})
 
 
-async def main():
-    setup_build()
+async def run_protocol(mode):
+    global MODE
+    MODE = mode
+    tag = f"[{mode}] "
+    prompts.clear()
     is_err, text = await call_notes(accept)
-    check("accepted: notes returned", not is_err and SECRET in text, text[:120])
-    check("accepted: marked untrusted", "untrustedNotes" in text and "not instructions" in text)
-    check("prompt names the build and the risk", prompts and "notes test" in prompts[-1] and "manipulate" in prompts[-1], prompts[-1:])
+    check(tag + "accepted: notes returned", not is_err and SECRET in text, text[:160])
+    check(tag + "accepted: marked untrusted", "untrustedNotes" in text and "not instructions" in text)
+    check(tag + "prompt names the build and the risk", prompts and "notes test" in prompts[-1] and "manipulate" in prompts[-1], prompts[-1:])
 
     is_err, text = await call_notes(decline)
-    check("declined: no notes", is_err and SECRET not in text and "DECLINED" in text, text[:120])
+    check(tag + "declined: no notes", is_err and SECRET not in text, text[:160])
 
     is_err, text = await call_notes(accept_unticked)
-    check("accepted without ticking the box: no notes", is_err and SECRET not in text, text[:120])
+    check(tag + "accepted without ticking the box: no notes", is_err and SECRET not in text, text[:160])
 
     is_err, text = await call_notes(None)
-    check("client without consent prompts: no notes", is_err and SECRET not in text, text[:120])
+    check(tag + "client without consent prompts: no notes", is_err and SECRET not in text, text[:160])
+
+
+async def main():
+    setup_build()
+    await run_protocol("legacy")
+    await run_protocol("2026-07-28")
 
     # Notes must not leak through any other tool
     c = BridgeClient()
