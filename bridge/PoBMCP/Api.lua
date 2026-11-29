@@ -325,6 +325,40 @@ function api.build_list(args)
 	return { buildPath = launch.main.buildPath, open = current and current.dbFileName or nil, builds = res }
 end
 
+-- Build notes (author-written free text). Only the host's build_notes tool calls this, and it asks the user
+-- before passing the text on, because notes from imported builds can carry prompt injection.
+local function unescapeXml(s)
+	return (s:gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", '"'):gsub("&apos;", "'"):gsub("&amp;", "&"))
+end
+
+function api.build_notes(args)
+	local res = {}
+	if args.name then
+		local wanted = tostring(args.name):lower()
+		local found
+		for _, entry in ipairs(listBuilds()) do
+			local full = ((entry.folder and entry.folder .. "/" or "") .. entry.name):lower()
+			if entry.name:lower() == wanted or full == wanted then found = entry break end
+		end
+		if not found then Fail("NOT_FOUND", "no saved build named '" .. tostring(args.name) .. "' (use build_list)") end
+		local f = io.open(found.path, "r")
+		local text = f and f:read("*a") or ""
+		if f then f:close() end
+		local notes = text:match("<Notes>(.-)</Notes>") or ""
+		res.build, res.source, res.notes = found.name, "saved build file " .. found.path, unescapeXml(notes)
+	else
+		local build = currentBuild()
+		local edit = build.notesTab and build.notesTab.controls and build.notesTab.controls.edit
+		res.build = build.buildName
+		res.source = build.importLink and ("imported from " .. build.importLink)
+			or (build.dbFileName and ("saved build file " .. build.dbFileName)) or "unsaved build open in PoB"
+		res.notes = edit and edit.buf or ""
+	end
+	res.notes = strip(res.notes)
+	res.length = #res.notes
+	return res
+end
+
 local function guardUnsaved(build, onUnsaved)
 	if build and build.unsaved then
 		if onUnsaved == "save" then

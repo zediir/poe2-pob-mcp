@@ -112,6 +112,7 @@ Some examples of what to ask Claude:
     - **Signing out:** use PoB's "Logout from Path of Exile API" button, or ask Claude to call `account_logout`.
   - **The warning** "We cannot verify that this request has come from Path of Building" is normal for desktop apps like PoB.
   - **Changes not showing up?** GGG saves character changes when you change zone or log out. If a re-import doesn't show recent changes, do one of those and ask again.
+- "What do the build notes say about crafting?" (`build_notes`). Claude Code first asks **you** whether to share the notes with Claude (see Security).
 - "What should I look for on gear?" (`affix_rank`)
 - "What if I equip this ring?" (`build_simulate`)
 - "What's wrong with this build at act 3?" (`build_issues`)
@@ -124,7 +125,7 @@ Some examples of what to ask Claude:
 | Area | Tools |
 |---|---|
 | Status | `pob_state`, `build_summary` (sidebar exactly as PoB shows it, warnings, skills, sets) |
-| Builds | `build_list` (search by name, class or skill), `build_open`, `build_new`, `build_save`, `build_set` (class/ascendancy/level), `ui_focus` |
+| Builds | `build_list` (search by name, class or skill), `build_open`, `build_new`, `build_save`, `build_set` (class/ascendancy/level), `build_notes` (asks you before sharing), `ui_focus` |
 | Import/export | `build_import` (build code; pobb.in / poe.ninja / maxroll / poe2db / pastebin / rentry link; XML), `build_export` (code or XML) |
 | PoE account | `account_status`, `account_authorize`, `account_logout`, `characters_list`, `character_import` |
 | Stats | `stats_get`, `stats_search`, `ailment_stats` |
@@ -170,7 +171,11 @@ Log: `%APPDATA%\pob-mcp\bridge.log`. Snapshots: `%APPDATA%\pob-mcp\snapshots\`.
   - PoB's build folder (when saving)
   - `%APPDATA%\pob-mcp` (log, snapshots)
 - **Path of Exile sign-in uses PoB's own OAuth flow.** The tokens are stored by PoB itself, in its `Settings.xml`. The PKCE secret and state are derived from the bridge's random token, not from a clock-seeded random number.
-- **Treat build and item text as untrusted.** Build names, item names and mods from builds or links you import end up in Claude's tool results. `build_list` doesn't return build notes, for that reason.
+- **Treat build and item text as untrusted.** Build names, item names and mods from builds or links you import end up in Claude's tool results.
+- **Build notes need your consent.** They are free text from the build's author, and the easiest place to hide prompt injection.
+  - **Only `build_notes` returns them.** Before Claude sees anything, it asks *you* directly in Claude Code (MCP elicitation), naming the build and where it came from. The question doesn't pass through Claude, so injected text can't answer it.
+  - **Fails closed:** if you decline, don't tick the box, or the client can't show the prompt, nothing is shared. You can still read the notes in PoB's Notes tab.
+  - **Shared notes are labelled as untrusted text,** to be reported, not followed.
 - **Known limitation:** on a shared Windows machine, another *user account* that binds port 49100 before PoB starts would receive the host's token. Programs running as you can read the token file anyway, so this only matters across accounts.
 - **Tested:** `tests\security\attack.py` covers protocol abuse, connection floods, oversized and nested input, path traversal, link SSRF, bad XML and extreme arguments. It runs against a test PoB only.
 
