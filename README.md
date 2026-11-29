@@ -154,12 +154,25 @@ Log: `%APPDATA%\pob-mcp\bridge.log`. Snapshots: `%APPDATA%\pob-mcp\snapshots\`.
 ## Security
 
 - **Localhost only.** The bridge listens on `127.0.0.1`.
-- **Every request must carry the token** from `%APPDATA%\pob-mcp\token`. A connection that sends anything else is closed. This keeps other programs and web pages from driving PoB.
+- **Every request must carry the token** from `%APPDATA%\pob-mcp\token` (256 random bits, readable only by your Windows account, SYSTEM and administrators). A connection that sends anything else is closed. This keeps other programs and web pages from driving PoB.
+- **Unauthenticated connections can't do anything to PoB.** They're checked in the bridge's network thread before anything reaches PoB:
+  - 64 KB without the token, or 10 s without authenticating, and the connection is closed.
+  - At most 32 connections; the oldest unauthenticated one is dropped first.
+  - Lines are limited to 32 MB, and JSON to 64 levels of nesting.
+  - A watchdog restarts the server if it ever stops.
 - **There is no "run arbitrary Lua" command.** Only the named tools exist.
+- **Arguments are validated** (aimed at prompt injection, where hostile text makes Claude call tools with bad arguments):
+  - Numbers are clamped and list sizes capped.
+  - Build names can't leave the build folder or be Windows device names.
+  - `build_open` only opens builds that `build_list` finds.
+  - `build_import` checks XML before PoB sees it, and only fetches `https://` links on the known build sites.
 - **Files are written only to:**
   - PoB's build folder (when saving)
   - `%APPDATA%\pob-mcp` (log, snapshots)
-- **Path of Exile sign-in uses PoB's own OAuth flow.** The tokens are stored by PoB itself, in its `Settings.xml`.
+- **Path of Exile sign-in uses PoB's own OAuth flow.** The tokens are stored by PoB itself, in its `Settings.xml`. The PKCE secret and state are derived from the bridge's random token, not from a clock-seeded random number.
+- **Treat build and item text as untrusted.** Build names, item names and mods from builds or links you import end up in Claude's tool results. `build_list` doesn't return build notes, for that reason.
+- **Known limitation:** on a shared Windows machine, another *user account* that binds port 49100 before PoB starts would receive the host's token. Programs running as you can read the token file anyway, so this only matters across accounts.
+- **Tested:** `tests\security\attack.py` covers protocol abuse, connection floods, oversized and nested input, path traversal, link SSRF, bad XML and extreme arguments. It runs against a test PoB only.
 
 ## Workarounds for PoB bugs
 
@@ -189,6 +202,7 @@ tests/                     drivers and live tests (see below)
 
 - **`tests\test_live.py`:** "state truthfulness" checks. Read-only tools must leave the build alone; edits must move stats; snapshot restore and failed batches must put the tree back; build codes must round-trip.
 - **`tests\test_two_clients.py`:** several clients connected at once.
+- **`tests\security\attack.py <scratch dir>`:** security tests. It refuses to run against the default port 49100.
 - **`tests\scenario.ps1`, `tests\account_import.ps1`:** end-to-end runs. The account test stubs the Path of Exile API calls with `tests\TestHooks.lua`, which is loaded only with `POB_MCP_DEBUG=1`.
 - **`tests\drive.py <cmd> '<json>'`:** call the bridge directly. From PowerShell, pipe the JSON in: `'{...}' | python tests\drive.py <cmd> -`.
 - **Every PowerShell call starts a fresh shell,** so set `$env:POB_MCP_PORT` in the same command, or you'll talk to the PoB on the default port.

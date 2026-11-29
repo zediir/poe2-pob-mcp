@@ -22,6 +22,31 @@ local function isFinite(v)
 	return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
 end
 
+-- Input hardening: every number from a client goes through this, so NaN, infinities and absurd values
+-- can't reach PoB's calculations.
+local function clampNumber(v, lo, hi, what)
+	v = tonumber(v)
+	if not v or v ~= v then Fail("BAD_ARGS", tostring(what) .. " must be a number") end
+	return math.max(lo, math.min(hi, v))
+end
+
+local function capList(list, max, what)
+	if type(list) ~= "table" then return list end
+	if #list > max then Fail("BAD_ARGS", s_format("too many %s (%d, max %d)", what, #list, max)) end
+	return list
+end
+
+-- Build names become file names: keep them inside the build folder and away from Windows device names
+local RESERVED_NAMES = { CON = true, PRN = true, AUX = true, NUL = true }
+for i = 1, 9 do RESERVED_NAMES["COM" .. i] = true; RESERVED_NAMES["LPT" .. i] = true end
+local function safeBuildName(name)
+	name = tostring(name or ""):gsub("[%c\\/:%*%?\"<>|]", "_"):gsub("^[%s%.]+", ""):gsub("[%s%.]+$", "")
+	if name == "" then Fail("BAD_ARGS", "the build name is empty") end
+	if #name > 100 then Fail("BAD_ARGS", "the build name is too long (max 100 characters)") end
+	if RESERVED_NAMES[name:upper():match("^([^%.]*)")] then Fail("BAD_ARGS", "'" .. name .. "' is a reserved Windows device name") end
+	return name
+end
+
 local function currentBuild(allowMissing)
 	local main = launch.main
 	if main and main.mode == "BUILD" and not main.newMode then
@@ -236,10 +261,8 @@ local function parseBuildFile(path)
 		end
 	end
 	info.skills = skills
-	local notes = text:match("<Notes>(.-)</Notes>")
-	if notes and notes:match("%S") then
-		info.notesPreview = strip(notes:gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&amp;", "&")):sub(1, 200)
-	end
+	-- Build notes are deliberately not returned: builds imported from the internet can carry text aimed at
+	-- the AI reading tool results (prompt injection), and nothing here needs them.
 	return info
 end
 
@@ -292,7 +315,7 @@ function api.build_list(args)
 	for _, entry in ipairs(listBuilds()) do
 		local info = parseBuildFile(entry.path) or {}
 		if not query or matchBuild(entry, info, query) then
-			entry.class, entry.ascendancy, entry.level, entry.skills, entry.notesPreview = info.class, info.ascendancy, info.level, info.skills, info.notesPreview
+			entry.class, entry.ascendancy, entry.level, entry.skills = info.class, info.ascendancy, info.level, info.skills
 			t_insert(res, entry)
 		end
 	end
@@ -348,10 +371,17 @@ function api.build_open(args)
 		end
 		path = candidates[1].path
 	end
-	local root = launch.main.buildPath
-	if path:sub(1, #root) ~= root then
-		Fail("BAD_ARGS", "path must be inside the PoB build folder: " .. root)
+	-- Only builds that build_list finds: a prefix check alone would let "Builds/../../x" through, and a
+	-- later build_save would then overwrite that file.
+	local function norm(p) return tostring(p):gsub("\\", "/"):lower() end
+	local known
+	for _, entry in ipairs(listBuilds()) do
+		if norm(entry.path) == norm(path) then known = entry.path break end
 	end
+	if not known then
+		Fail("NOT_FOUND", "not a build in the PoB build folder (" .. launch.main.buildPath .. "); use build_list")
+	end
+	path = known
 	local f = io.open(path, "r")
 	if not f then Fail("NOT_FOUND", "cannot read " .. path) end
 	f:close()
@@ -370,7 +400,7 @@ end
 function api.build_save(args)
 	local build = currentBuild()
 	if args.saveAs then
-		local name = args.saveAs:gsub("[\\/:%*%?\"<>|]", "_")
+		local name = safeBuildName(args.saveAs)
 		build.dbFileName = launch.main.buildPath .. name .. ".xml"
 		build.buildName = name
 	elseif not build.dbFileName then
@@ -655,7 +685,7 @@ function api.tree_deallocate(args)
 	local beforeCount = 0
 	for _ in pairs(spec.allocNodes) do beforeCount = beforeCount + 1 end
 	local removed = {}
-	for _, ref in ipairs(args.nodes or {}) do
+	for _, ref in ipairs(capList(args.nodes or {}, 200, "nodes")) do
 		local node = resolveNode(spec, ref)
 		if spec.allocNodes[node.id] then
 			spec:DeallocNode(node)
@@ -683,12 +713,13 @@ function api.skill_group_add(args)
 	local build = currentBuild()
 	local lines = {}
 	if args.label then t_insert(lines, "Label: " .. args.label) end
-	for _, gem in ipairs(args.gems or {}) do
+	for _, gem in ipairs(capList(args.gems or {}, 20, "gems")) do
 		if type(gem) == "string" then gem = { name = gem } end
 		if not gem.name or not gem.name:match("^[ %a':]+$") then
 			Fail("BAD_ARGS", "gem names may only contain letters, spaces, ' and : (got " .. tostring(gem.name) .. ")")
 		end
-		t_insert(lines, s_format("%s %d/%d  1", gem.name, gem.level or 1, gem.quality or 0))
+		t_insert(lines, s_format("%s %d/%d  1", gem.name,
+			math.floor(clampNumber(gem.level or 1, 1, 40, "gem level")), math.floor(clampNumber(gem.quality or 0, 0, 50, "gem quality"))))
 	end
 	if #lines == 0 then Fail("BAD_ARGS", "pass at least one gem") end
 	local before = headline(build)
@@ -899,7 +930,7 @@ function api.main_skill_set(args)
 		effect.srcInstance.skillPart = pickOption(options, args.part, "name", "skill part")
 	end
 	if args.stages then
-		effect.srcInstance.skillStageCount = math.max(1, math.floor(args.stages))
+		effect.srcInstance.skillStageCount = math.floor(clampNumber(args.stages, 1, 1000, "stages"))
 	end
 	local before = headline(build)
 	build.modFlag = true
@@ -951,7 +982,7 @@ function api.build_set(args)
 		changed.ascendancy = spec.curAscendClassName
 	end
 	if args.level then
-		build.characterLevel = math.max(1, math.min(100, math.floor(args.level)))
+		build.characterLevel = math.floor(clampNumber(args.level, 1, 100, "level"))
 		build.characterLevelAutoMode = false
 		build.controls.characterLevel:SetText(build.characterLevel)
 		build.controls.levelScalingButton.label = "Manual"
@@ -1196,8 +1227,7 @@ local function coerceConfig(opt, value)
 	if t == "check" then
 		if type(value) ~= "boolean" then Fail("BAD_ARGS", opt.var .. " expects true/false") end
 	elseif t == "count" or t == "integer" or t == "float" or t == "countAllowZero" then
-		value = tonumber(value)
-		if not value then Fail("BAD_ARGS", opt.var .. " expects a number") end
+		value = clampNumber(value, -1e9, 1e9, opt.var)
 		if t ~= "float" then value = math.floor(value + 0.5) end
 	elseif t == "list" then
 		local found
@@ -1313,7 +1343,7 @@ function api.gear_compare(args)
 	local ok, result = pcall(function()
 		if next(assumptions) then applyConfigValues(build, assumptions) end
 		if args.level then
-			build.characterLevel = math.max(1, math.min(100, math.floor(args.level)))
+			build.characterLevel = math.floor(clampNumber(args.level, 1, 100, "level"))
 			build.characterLevelAutoMode = false
 		end
 		recalcNow(build)
@@ -1428,6 +1458,7 @@ analysisModule(api, {
 	parseItems = parseItems, assignSlots = assignSlots, applyConfigValues = applyConfigValues,
 	actAssumptions = actAssumptions, findNodes = findNodes, resolveNode = resolveNode, nodeInfo = nodeInfo,
 	guardUnsaved = guardUnsaved, waitForBuild = waitForBuild, warnings = warnings,
+	clampNumber = clampNumber, capList = capList,
 })
 
 -- Test-only commands: loaded only with POB_MCP_DEBUG=1 and when tests copied TestHooks.lua in

@@ -143,10 +143,16 @@ function api.account_authorize(args)
 	end
 	patched = patched:gsub("OpenURL%(url%)", "PoBMCP_AuthUrl(url)"):gsub("Copy%(url%)", "")
 
-	math.randomseed(os.time() + math.floor(GetTime()))
-	local verifier = b64url(randomHex(64))
+	-- PKCE verifier and state must be unguessable. Lua has no secure RNG and math.random seeded from the clock
+	-- is predictable, so hash the bridge's secret token (256 random bits from install.ps1) together with
+	-- per-call values. 64 hex characters is a valid PKCE verifier as it is.
+	local function secureHex(label)
+		return sha.sha256(table.concat({ bridge.entropySeed or "", label, tostring(os.time()), tostring(GetTime()),
+			tostring(os.clock()), tostring({}), tostring(math.random()), randomHex(32) }, "|"))
+	end
+	local verifier = secureHex("verifier")
 	local challenge = b64url(sha.hex_to_bin(sha.sha256(verifier)))
-	local state = randomHex(16)
+	local state = secureHex("state"):sub(1, 32)
 	local authUrl = s_format(
 		"https://www.pathofexile.com/oauth/authorize?client_id=pob&response_type=code&scope=%s&state=%s&code_challenge=%s&code_challenge_method=S256",
 		table.concat(SCOPES, "%20"), state, challenge)

@@ -63,7 +63,7 @@ local function withTemporaryState(build, opts, fn)
 	local results = { pcall(function()
 		if opts.config and next(opts.config) then h.applyConfigValues(build, opts.config) end
 		if opts.level then
-			build.characterLevel = math.max(1, math.min(100, math.floor(opts.level)))
+			build.characterLevel = math.floor(h.clampNumber(opts.level, 1, 100, "level"))
 			build.characterLevelAutoMode = false
 		end
 		if opts.items and #opts.items > 0 then
@@ -112,7 +112,7 @@ h.withTemporaryState = withTemporaryState
 -- Node sets for the misc calculator, as PoB's tree tooltips build them:
 -- adding a node adds its whole path; removing a node removes everything that depends on it.
 local function addNodeSet(spec, refs, override, report)
-	for _, ref in ipairs(refs or {}) do
+	for _, ref in ipairs(h.capList(refs or {}, 200, "nodes")) do
 		local node = h.resolveNode(spec, ref)
 		if spec.allocNodes[node.id] then
 			t_insert(report, { id = node.id, name = node.dn, note = "already allocated" })
@@ -127,7 +127,7 @@ local function addNodeSet(spec, refs, override, report)
 end
 
 local function removeNodeSet(spec, refs, override, report)
-	for _, ref in ipairs(refs or {}) do
+	for _, ref in ipairs(h.capList(refs or {}, 200, "nodes")) do
 		local node = h.resolveNode(spec, ref)
 		if not spec.allocNodes[node.id] then
 			t_insert(report, { id = node.id, name = node.dn, note = "not allocated" })
@@ -322,7 +322,10 @@ function api.affix_rank(args)
 
 	local probes = {}
 	if args.lines then
-		for i, line in ipairs(args.lines) do t_insert(probes, { id = "custom" .. i, label = line, group = "custom", line = line }) end
+		for i, line in ipairs(h.capList(args.lines, 200, "lines")) do
+			line = (tostring(line):gsub("[\r\n]+", " ")) -- one mod line each: no injected item fields
+			t_insert(probes, { id = "custom" .. i, label = line, group = "custom", line = line })
+		end
 	else
 		for _, p in ipairs(PROBES) do
 			if args.focus ~= "defence" or p.group == "defence" then
@@ -430,7 +433,7 @@ function api.tree_allocate(args)
 	local build = currentBuild()
 	local spec = build.spec
 	local targets, alreadyAllocated = {}, {}
-	for _, ref in ipairs(args.nodes or {}) do
+	for _, ref in ipairs(h.capList(args.nodes or {}, 200, "nodes")) do
 		local node = h.resolveNode(spec, ref)
 		if spec.allocNodes[node.id] then
 			t_insert(alreadyAllocated, { id = node.id, name = node.dn })
@@ -617,7 +620,7 @@ end
 
 function api.build_edit_batch(args)
 	local build = currentBuild()
-	local ops = args.ops or Fail("BAD_ARGS", "pass ops: [{cmd, args}, ...]")
+	local ops = h.capList(args.ops or Fail("BAD_ARGS", "pass ops: [{cmd, args}, ...]"), 100, "ops")
 	for i, op in ipairs(ops) do
 		if not BATCH_COMMANDS[op.cmd] then
 			Fail("BAD_ARGS", s_format("op %d: '%s' can't be batched (allowed: tree_path_to, tree_allocate, tree_deallocate, skill_group_*, main_skill_set, item_add, config_set, build_set)", i, tostring(op.cmd)))
@@ -778,7 +781,23 @@ local function decodeCode(code)
 	return xml
 end
 
+-- Check that text is a PoB (PoE2) build before handing it to PoB: on bad XML PoB shows a modal error box
+-- in the user's window and leaves a broken empty build open.
+local function validateBuildXml(xml)
+	if type(xml) ~= "string" or xml == "" then Fail("BAD_ARGS", "empty build XML") end
+	local ok, parsed = pcall(common.xml.ParseXML, xml)
+	local root = ok and type(parsed) == "table" and parsed[1]
+	if not root or root.elem ~= "PathOfBuilding2" then
+		Fail("BAD_ARGS", "not a Path of Building (PoE2) build: the XML needs a PathOfBuilding2 root element")
+	end
+	for _, child in ipairs(root) do
+		if type(child) == "table" and child.elem == "Build" then return end
+	end
+	Fail("BAD_ARGS", "not a Path of Building (PoE2) build: no <Build> element")
+end
+
 local function loadXmlAsNewBuild(xml, name)
+	validateBuildXml(xml)
 	launch.main:SetMode("BUILD", false, name, xml)
 	return Defer(function()
 		local main = launch.main
@@ -799,6 +818,14 @@ function api.build_import(args)
 	elseif args.code then
 		return loadXmlAsNewBuild(decodeCode(args.code), name)
 	elseif args.url then
+		-- Exact https host allowlist first: some of PoB's own link patterns aren't anchored (Rentry's matches
+		-- "http://anything/?rentry.co/x"), which would let a link make PoB fetch an arbitrary URL.
+		local host = tostring(args.url):match("^https://([%w%.%-]+)/")
+		local ALLOWED_HOSTS = { ["pobb.in"] = true, ["maxroll.gg"] = true, ["poe.ninja"] = true, ["poe2.ninja"] = true,
+			["poe2db.tw"] = true, ["pastebin.com"] = true, ["pastebinp.com"] = true, ["rentry.co"] = true }
+		if not host or not ALLOWED_HOSTS[host:lower()] then
+			Fail("BAD_ARGS", "links must be https:// on pobb.in, poe.ninja, maxroll.gg, poe2db.tw, pastebin.com or rentry.co")
+		end
 		local site
 		for _, s in ipairs(buildSites.websiteList) do
 			if args.url:match(s.matchURL) then site = s break end
