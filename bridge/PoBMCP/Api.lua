@@ -1505,6 +1505,10 @@ accountModule(api, {
 	strip = strip, currentBuild = currentBuild, headline = headline, diff = diff,
 })
 
+-- Path of Exile 2 Build Planner (.build) export
+local gameExportModule = assert(loadfile(bridge.scriptDir .. "/PoBMCP/GameExport.lua"))()
+gameExportModule(api, { Fail = Fail, bridge = bridge, currentBuild = currentBuild, strip = strip })
+
 -- Simulate, affix rank, anoint rank, build issues, ailment stats, tree_allocate, snapshots, edit batch, import/export
 local analysisModule = assert(loadfile(bridge.scriptDir .. "/PoBMCP/Analysis.lua"))()
 analysisModule(api, {
