@@ -32,9 +32,19 @@ if (-not (Test-Path $tokenFile)) {
 }
 
 # 2. Bridge files
-if (-not (Test-Path (Join-Path $InstallDir "Launch.lua"))) {
-	throw "Launch.lua not found in $InstallDir - pass -InstallDir <PoB folder>"
+$defaultDir = Join-Path $env:APPDATA "Path of Building Community (PoE2)"
+if (-not $InstallDir) { $InstallDir = $defaultDir }
+# A relative -InstallDir is relative to where you ran the script from, not to PowerShell's location
+$InstallDir = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine((Get-Location).ProviderPath, $InstallDir))
+# A PoB source checkout keeps Launch.lua in src\
+if (-not (Test-Path (Join-Path $InstallDir "Launch.lua")) -and (Test-Path (Join-Path $InstallDir "src\Launch.lua"))) {
+	$InstallDir = Join-Path $InstallDir "src"
 }
+if (-not (Test-Path (Join-Path $InstallDir "Launch.lua"))) {
+	throw "Launch.lua not found in '$InstallDir'. Pass -InstallDir with the PoB folder (the installed one is " +
+		"'$defaultDir'), or leave -InstallDir out to use that."
+}
+Write-Host "Installing into $InstallDir"
 Copy-Item (Join-Path $root "bridge\PoBMCP.lua") $InstallDir -Force
 New-Item -ItemType Directory -Force (Join-Path $InstallDir "PoBMCP") | Out-Null
 Copy-Item (Join-Path $root "bridge\PoBMCP\*.lua") (Join-Path $InstallDir "PoBMCP") -Force

@@ -9,6 +9,7 @@ from mcp.server.mcpserver import AcceptedElicitation, Elicit, ElicitationResult,
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
+from .buildplanner import BuildPlannerError, write_builds
 from .client import BridgeClient, BridgeError
 
 INSTRUCTIONS = """\
@@ -406,6 +407,40 @@ async def build_import(code: str | None = None, url: str | None = None, xml: str
 async def build_export(format: Literal["code", "xml"] = "code") -> dict[str, Any]:
     """Export the open build as a PoB build code (for sharing / pobb.in) or as XML."""
     return await _call("build_export", format=format)
+
+
+@mcp.tool()
+async def build_export_game(name: str | None = None, loadout: str | None = None, author: str | None = None,
+                            description: str | None = None,
+                            parts: list[Literal["passives", "skills", "gear"]] | None = None, notes: bool = True,
+                            overwrite: bool = False) -> dict[str, Any]:
+    """Export the open build as a Path of Exile 2 Build Planner file (*.build) and put it in the game's
+    BuildPlanner folder (Documents/My Games/Path of Exile 2/BuildPlanner), where the game lists it in its
+    build planner: passives (with weapon-set and attribute choices), ascendancy, skill gems with supports
+    and gear hints per slot.
+
+    name: the build's name in game and the file name (default: the PoB build name).
+    loadout: omit for the active tree/skill set/item set; a PoB loadout name to export that one; "*" for every
+    loadout, one file each ("<name> - <loadout>.build").
+    parts: which parts to write (default all): "passives" (tree and ascendancy), "skills" (gems and supports),
+    "gear" (each slot's equipped item, name and mods, as a hint). A part left out gets no hints in game.
+    notes: include the author notes PoB keeps on passives, gems and gear slots (default true); false uses only
+    what is generated from the build.
+    overwrite: replace files with the same name; without it the call fails with FILE_EXISTS (ask the user).
+    PoB's build notes are not copied; pass description to add a text."""
+    res = await _call("build_export_game", name=name, loadout=loadout, author=author, description=description,
+                      parts=parts, notes=notes)
+    files = res.get("files") or []
+    if isinstance(files, dict):  # an empty Lua table
+        files = []
+    try:
+        out = await asyncio.to_thread(write_builds, files, overwrite)
+    except BuildPlannerError as e:
+        raise ToolError(f"[{e.code}] {e}") from None
+    except OSError as e:
+        raise ToolError(f"[WRITE_FAILED] {e}") from None
+    out["note"] = "The game picks up new and changed .build files while running; open the build planner to see it."
+    return out
 
 
 # --- Path of Exile account & character import ----------------------------------
