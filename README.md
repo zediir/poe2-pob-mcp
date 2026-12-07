@@ -126,7 +126,7 @@ Some examples of what to ask Claude:
 |---|---|
 | Status | `pob_state`, `build_summary` (sidebar exactly as PoB shows it, warnings, skills, sets) |
 | Builds | `build_list` (search by name, class or skill), `build_open`, `build_new`, `build_save`, `build_set` (class/ascendancy/level), `build_notes` (asks you before sharing), `ui_focus` |
-| Import/export | `build_import` (build code; pobb.in / poe.ninja / maxroll / poe2db / pastebin / rentry link; XML), `build_export` (code or XML), `build_export_game` (writes a Path of Exile 2 Build Planner `.build` file into the game's `Documents\My Games\Path of Exile 2\BuildPlanner` folder, so the build shows up in the game's build planner) |
+| Import/export | `build_import` (build code; pobb.in / poe.ninja / maxroll / poe2db / pastebin / rentry link; XML), `build_export` (code or XML), `build_export_game` (writes a Path of Exile 2 Build Planner `.build` file into the game's `Documents\My Games\Path of Exile 2\BuildPlanner` folder, so the build shows up in the game's build planner; a build with a tree per act becomes one levelling guide with level ranges) |
 | PoE account | `account_status`, `account_authorize`, `account_logout`, `characters_list`, `character_import` |
 | Stats | `stats_get`, `stats_search`, `ailment_stats` |
 | Analysis (never changes the build) | `build_simulate` (what-if: passives, items, flasks/charms, config, act, level, combined), `affix_rank` (what one roll of each affix is worth, % DPS / % EHP), `anoint_rank`, `build_issues` (severity-ranked problems, optionally for an act/level), `gear_compare` (pasted gear vs. the build's planned gear) |

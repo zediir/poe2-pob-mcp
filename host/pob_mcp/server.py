@@ -409,10 +409,16 @@ async def build_export(format: Literal["code", "xml"] = "code") -> dict[str, Any
     return await _call("build_export", format=format)
 
 
+class ExportStage(BaseModel):
+    loadout: str = Field(description="PoB loadout name")
+    level: int = Field(ge=1, le=100, description="character level this loadout starts at")
+
+
 @mcp.tool()
 async def build_export_game(name: str | None = None, loadout: str | None = None, author: str | None = None,
                             description: str | None = None,
                             parts: list[Literal["passives", "skills", "gear"]] | None = None, notes: bool = True,
+                            stages: list[ExportStage] | None = None, separate: bool = False,
                             overwrite: bool = False) -> dict[str, Any]:
     """Export the open build as a Path of Exile 2 Build Planner file (*.build) and put it in the game's
     BuildPlanner folder (Documents/My Games/Path of Exile 2/BuildPlanner), where the game lists it in its
@@ -421,7 +427,15 @@ async def build_export_game(name: str | None = None, loadout: str | None = None,
 
     name: the build's name in game and the file name (default: the PoB build name).
     loadout: omit for the active tree/skill set/item set; a PoB loadout name to export that one; "*" for every
-    loadout, one file each ("<name> - <loadout>.build").
+    loadout as ONE levelling guide: each loadout is a stage, and every passive, gem, support and gear item gets the
+    level range (level_interval) of the stages it is used in. A stage starts at the level its title names ("Lvl
+    7-15", "Level 20", "A2"/"Act 2" = that act's first area level, "Interludes" = 54, "Endgame"/"Maps" = 65) and
+    lasts until the next stage. If a title names no level the call fails with LEVELS_NEEDED: ask the user for
+    each loadout's starting level and pass stages. Loadouts with different classes/ascendancies are written as
+    one file each.
+    stages: [{"loadout": "A2", "level": 16}, ...] sets the stages and their starting levels explicitly (only these
+    loadouts are combined).
+    separate: with loadout="*", write one file per loadout ("<name> - <loadout>.build") instead.
     parts: which parts to write (default all): "passives" (tree and ascendancy), "skills" (gems and supports),
     "gear" (each slot's equipped item, name and mods, as a hint). A part left out gets no hints in game.
     notes: include the author notes PoB keeps on passives, gems and gear slots (default true); false uses only
@@ -429,7 +443,8 @@ async def build_export_game(name: str | None = None, loadout: str | None = None,
     overwrite: replace files with the same name; without it the call fails with FILE_EXISTS (ask the user).
     PoB's build notes are not copied; pass description to add a text."""
     res = await _call("build_export_game", name=name, loadout=loadout, author=author, description=description,
-                      parts=parts, notes=notes)
+                      parts=parts, notes=notes, separate=separate,
+                      stages=[s.model_dump() for s in stages] if stages else None)
     files = res.get("files") or []
     if isinstance(files, dict):  # an empty Lua table
         files = []

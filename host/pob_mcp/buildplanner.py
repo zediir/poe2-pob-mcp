@@ -117,6 +117,7 @@ def write_builds(files: list[dict[str, Any]], overwrite: bool) -> dict[str, Any]
             "loadout": entry.get("loadout"),
             "tree": entry.get("tree"),
             "replaced": target.name in existing,
+            **({"stages": entry["stages"]} if entry.get("stages") else {}),
             **(entry.get("summary") or {}),
             "warnings": entry.get("warnings") or [],
         })
