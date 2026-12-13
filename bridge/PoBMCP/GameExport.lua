@@ -23,15 +23,37 @@ local INVENTORY_SLOTS = {
 	{ "Charm 1", "Flask1", 2 }, { "Charm 2", "Flask1", 3 }, { "Charm 3", "Flask1", 4 },
 }
 
--- Released PoB tree data has no PassiveSkills ids; a newer PoB sets node.stringId itself. Otherwise use the
--- table generated from PoB dev (tools/gen_passive_ids.py), loaded on first use.
+-- Released PoB tree data has no PassiveSkills ids, so use the table generated from PoB dev
+-- (tools/gen_passive_ids.py), loaded on first use. A tree version with no table of its own falls back to the
+-- newest older one: passives keep their node number and PassiveSkills id across versions, and passives new in
+-- that version are reported as missing.
 local passiveIdTable
+local function versionKey(v)
+	local major, minor = tostring(v or ""):match("^(%d+)_(%d+)$")
+	return major and (tonumber(major) * 1000 + tonumber(minor)) or nil
+end
 local function passiveIdsFor(treeVersion)
 	if passiveIdTable == nil then
 		local chunk = loadfile(bridge.scriptDir .. "/PoBMCP/PassiveIds.lua")
 		passiveIdTable = chunk and chunk() or false
 	end
-	return passiveIdTable and passiveIdTable[treeVersion]
+	if not passiveIdTable then return nil end
+	if passiveIdTable[treeVersion] then return passiveIdTable[treeVersion], treeVersion end
+	local want, best, bestKey = versionKey(treeVersion), nil, nil
+	if not want then return nil end
+	for version in pairs(passiveIdTable) do
+		local key = versionKey(version)
+		if key and key < want and (not bestKey or key > bestKey) then best, bestKey = version, key end
+	end
+	return best and passiveIdTable[best], best
+end
+
+-- PoB's 1.0 tree data sets node.stringId to the passive's display name ("Attack Damage"), not its PassiveSkills
+-- id ("attack_speed25"). Only use it when it can be an id: no spaces, and not just the node's name.
+local function stringIdOf(node)
+	local id = node.stringId
+	if type(id) ~= "string" or not id:match("^[%w_]+$") or id == node.dn or id == node.name then return nil end
+	return id
 end
 
 -- The markup uses { } as delimiters, so braces in the text itself would break it. PoB colour codes go too.
@@ -63,7 +85,7 @@ end
 ---------------------------------------------------------------------------
 
 local function exportPassives(spec, notes, stats)
-	local idMap = passiveIdsFor(spec.treeVersion)
+	local idMap, idMapVersion = passiveIdsFor(spec.treeVersion)
 	local nodeIds = {}
 	for nodeId, node in pairs(spec.allocNodes) do
 		if type(nodeId) == "number" and nodeId < 65536 -- cluster subgraph nodes aren't in PassiveSkills
@@ -76,7 +98,7 @@ local function exportPassives(spec, notes, stats)
 	local out, missing = {}, 0
 	for _, nodeId in ipairs(nodeIds) do
 		local node = spec.allocNodes[nodeId]
-		local id = node.stringId or (idMap and idMap[nodeId])
+		local id = stringIdOf(node) or (idMap and idMap[nodeId])
 		if not id then
 			missing = missing + 1
 		else
@@ -106,6 +128,10 @@ local function exportPassives(spec, notes, stats)
 				.. "convert it to the current tree version in PoB first", spec.title or "Default", tostring(spec.treeVersion)))
 		end
 		t_insert(stats.warnings, s_format("%d allocated passive(s) have no game id and were left out", missing))
+	end
+	if idMap and idMapVersion ~= spec.treeVersion and #out > 0 then
+		t_insert(stats.warnings, s_format("tree version %s has no passive id table; ids were taken from version %s",
+			tostring(spec.treeVersion), tostring(idMapVersion)))
 	end
 	stats.passives = #out
 	return out
