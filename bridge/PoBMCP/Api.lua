@@ -22,6 +22,17 @@ local function isFinite(v)
 	return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
 end
 
+-- Create a PoB object. PoB 0.25 builds objects with new("Item"):Item(raw) and rejects arguments passed to
+-- new(); older releases took the arguments in new("Item", raw). Use whichever this PoB has.
+local function construct(className, ...)
+	local class = common.classes and common.classes[className]
+	if class and type(rawget(class, className)) == "function" then
+		local object = new(className)
+		return object[className](object, ...)
+	end
+	return new(className, ...)
+end
+
 -- Input hardening: every number from a client goes through this, so NaN, infinities and absurd values
 -- can't reach PoB's calculations.
 local function clampNumber(v, lo, hi, what)
@@ -1112,7 +1123,7 @@ end
 local function parseItems(text)
 	local items, errors = {}, {}
 	for index, raw in ipairs(splitItems(text or "")) do
-		local ok, item = pcall(new, "Item", raw)
+		local ok, item = pcall(construct, "Item", raw)
 		if ok and item and item.base then
 			t_insert(items, item)
 		else
@@ -1502,7 +1513,7 @@ end
 local accountModule = assert(loadfile(bridge.scriptDir .. "/PoBMCP/Account.lua"))()
 accountModule(api, {
 	Defer = Defer, Fail = Fail, log = log, bridge = bridge,
-	strip = strip, currentBuild = currentBuild, headline = headline, diff = diff,
+	strip = strip, currentBuild = currentBuild, headline = headline, diff = diff, construct = construct,
 })
 
 -- Path of Exile 2 Build Planner (.build) export
@@ -1515,7 +1526,7 @@ analysisModule(api, {
 	Defer = Defer, Fail = Fail, log = log, bridge = bridge,
 	strip = strip, isFinite = isFinite, currentBuild = currentBuild, outputOf = outputOf,
 	headline = headline, headlineOf = headlineOf, diff = diff, afterRecalc = afterRecalc, recalcNow = recalcNow,
-	recalcMainOnly = recalcMainOnly,
+	recalcMainOnly = recalcMainOnly, construct = construct,
 	reveal = reveal, itemSummary = itemSummary, unsupportedLines = unsupportedLines,
 	parseItems = parseItems, assignSlots = assignSlots, applyConfigValues = applyConfigValues,
 	actAssumptions = actAssumptions, findNodes = findNodes, resolveNode = resolveNode, nodeInfo = nodeInfo,

@@ -12,6 +12,7 @@ return function(api, h)
 
 local Defer, Fail, log, bridge = h.Defer, h.Fail, h.log, h.bridge
 local strip, currentBuild, headline, diff = h.strip, h.currentBuild, h.headline, h.diff
+local construct = h.construct
 local t_insert, s_format = table.insert, string.format
 
 local dkjson = require("dkjson")
@@ -28,7 +29,7 @@ local auth = bridge.auth
 local function poeApi()
 	local main = launch.main
 	if not main.api then
-		main.api = new("PoEAPI", main.lastToken, main.lastRefreshToken, main.tokenExpiry)
+		main.api = construct("PoEAPI", main.lastToken, main.lastRefreshToken, main.tokenExpiry)
 	end
 	return main.api
 end

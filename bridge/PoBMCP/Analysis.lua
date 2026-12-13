@@ -6,6 +6,7 @@ return function(api, h)
 local Defer, Fail, log, bridge = h.Defer, h.Fail, h.log, h.bridge
 local strip, isFinite, currentBuild, outputOf = h.strip, h.isFinite, h.currentBuild, h.outputOf
 local headline, headlineOf, diff, recalcNow = h.headline, h.headlineOf, h.diff, h.recalcNow
+local construct = h.construct
 local t_insert, t_sort, s_format = table.insert, table.sort, string.format
 
 -- Long rankings run in slices of this many ms per frame. Each slice ends with one PoB frame (~15 ms), so a
@@ -325,7 +326,7 @@ function api.affix_rank(args)
 		slotName = slotName or "Amulet"
 	end
 	local raw = baseItem and baseItem:BuildRaw() or "Rarity: RARE\nProbe Carrier\nCrimson Amulet"
-	local carrier = new("Item", raw)
+	local carrier = construct("Item", raw)
 	if not carrier.base then Fail("INTERNAL", "could not rebuild the item in " .. slotName) end
 	local baseUnsupported = #(h.unsupportedLines(carrier) or {})
 
@@ -356,7 +357,7 @@ function api.affix_rank(args)
 		while idx <= #probes and GetTime() - started < FRAME_BUDGET_MS do
 			local p = probes[idx]
 			idx = idx + 1
-			local item = new("Item", raw .. "\n" .. p.line)
+			local item = construct("Item", raw .. "\n" .. p.line)
 			if not item.base or #(h.unsupportedLines(item) or {}) > baseUnsupported then
 				t_insert(results.unrecognised, p.label)
 			else
@@ -960,7 +961,7 @@ function api.anoint_rank(args)
 			local key = node.modKey or ""
 			local cached = byModKey[key]
 			if not cached then
-				local copy = new("Item", raw)
+				local copy = construct("Item", raw)
 				while #copy.enchantModLines > 0 do table.remove(copy.enchantModLines, 1) end
 				t_insert(copy.enchantModLines, 1, { enchant = true, line = "Allocates " .. node.dn })
 				copy:BuildAndParseRaw()
