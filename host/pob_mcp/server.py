@@ -50,7 +50,7 @@ async def pob_state() -> dict[str, Any]:
 
 
 @mcp.tool()
-async def build_list(query: str | None = None, limit: int = 50) -> dict[str, Any]:
+async def build_list(query: str | None = None, limit: Annotated[int, Field(le=100)] = 50) -> dict[str, Any]:
     """List saved builds in PoB's build folder, newest first.
 
     `query` matches on build name, folder, class, ascendancy and skill gem names
@@ -170,7 +170,8 @@ async def stats_get(names: list[str] | None = None, actor: Literal["player", "mi
 
 
 @mcp.tool()
-async def stats_search(pattern: str, actor: Literal["player", "minion"] = "player", limit: int = 100) -> dict[str, Any]:
+async def stats_search(pattern: str, actor: Literal["player", "minion"] = "player",
+                       limit: Annotated[int, Field(le=200)] = 100) -> dict[str, Any]:
     """Find calculated output values whose name contains `pattern` (case-insensitive), e.g. "Ignite" or "Resist"."""
     return await _call("stats_search", pattern=pattern, actor=actor, limit=limit)
 
@@ -185,7 +186,7 @@ async def tree_get() -> dict[str, Any]:
 
 @mcp.tool()
 async def tree_search(query: str, type: Literal["Normal", "Notable", "Keystone", "Socket"] | None = None,
-                      allocated: bool | None = None, limit: int = 15) -> dict[str, Any]:
+                      allocated: bool | None = None, limit: Annotated[int, Field(le=50)] = 15) -> dict[str, Any]:
     """Search passive nodes by name or stat text. Returns id, name, type, stats, whether allocated,
     and pathCost (points needed to reach it from the current tree)."""
     return await _call("tree_search", query=query, type=type, allocated=allocated, limit=limit)
@@ -298,7 +299,7 @@ async def gear_compare(text: str, act: int | None = None, level: int | None = No
 
 @mcp.tool()
 async def config_list(query: str | None = None, section: str | None = None, visibleOnly: bool = True,
-                      changedOnly: bool = False, limit: int = 80) -> dict[str, Any]:
+                      changedOnly: bool = False, limit: Annotated[int, Field(le=200)] = 80) -> dict[str, Any]:
     """Configuration options (the Configuration tab): var, label, type, value, default, list options.
     visibleOnly=True limits to options PoB currently shows for this build (plus any that were changed)."""
     return await _call("config_list", query=query, section=section, visibleOnly=visibleOnly,
@@ -339,7 +340,7 @@ async def affix_rank(focus: Literal["dps", "defence", "both"] = "both", slot: st
 
 
 @mcp.tool()
-async def anoint_rank(focus: Literal["dps", "defence", "both"] = "dps", limit: int = 15,
+async def anoint_rank(focus: Literal["dps", "defence", "both"] = "dps", limit: Annotated[int, Field(le=50)] = 15,
                       slot: str = "Amulet") -> dict[str, Any]:
     """Rank every anointable notable by what it would add if anointed on the amulet (% DPS / % EHP), with the
     distilled emotions needed. Takes a few seconds; the build is unchanged."""
