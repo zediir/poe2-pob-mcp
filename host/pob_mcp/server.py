@@ -29,7 +29,37 @@ Edits appear in that window immediately, and Ctrl+Z in PoB undoes them.
   browser. Tell the user to sign in and press Authorize, wait for them to say they're done, then retry.
 """
 
-mcp = MCPServer("pob", instructions=INSTRUCTIONS)
+_SCHEMA_VALUE_KEYWORDS = ("enum", "const", "default", "examples")
+_SCHEMA_MAP_KEYWORDS = ("properties", "$defs", "patternProperties")
+
+
+def _compact_schema(node: Any) -> Any:
+    if isinstance(node, list):
+        return [_compact_schema(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    out = {}
+    for key, value in node.items():
+        if key == "title" and isinstance(value, str):
+            continue
+        if key == "default" and value is None:
+            continue
+        if key in _SCHEMA_MAP_KEYWORDS:
+            out[key] = {name: _compact_schema(schema) for name, schema in value.items()}
+        elif key in _SCHEMA_VALUE_KEYWORDS:
+            out[key] = value
+        else:
+            out[key] = _compact_schema(value)
+    return out
+
+
+class _Server(MCPServer):
+    async def list_tools(self):
+        tools = await super().list_tools()
+        return [tool.model_copy(update={"input_schema": _compact_schema(tool.input_schema)}) for tool in tools]
+
+
+mcp = _Server("pob", instructions=INSTRUCTIONS)
 _client = BridgeClient()
 
 
