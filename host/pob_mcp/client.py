@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import socket
 import subprocess
 import threading
@@ -46,6 +47,15 @@ def pob_processes() -> list[str]:
     except (OSError, subprocess.TimeoutExpired):
         return []
     return [line.strip() for line in out.splitlines() if line.strip()]
+
+
+def _peer_closed(sock: socket.socket) -> bool:
+    try:
+        if not select.select([sock], [], [], 0)[0]:
+            return False
+        return sock.recv(1, socket.MSG_PEEK) == b""
+    except (OSError, ValueError):
+        return True
 
 
 class BridgeClient:
@@ -114,6 +124,9 @@ class BridgeClient:
         with self._lock:
             for attempt in (1, 2):
                 sock = self._ensure_connected()
+                if _peer_closed(sock):
+                    self._drop()
+                    sock = self._ensure_connected()
                 self._next_id += 1
                 req_id = self._next_id
                 line = json.dumps({"id": req_id, "token": read_token(), "cmd": cmd,
