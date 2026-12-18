@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import functools
+import json
+from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import AcceptedElicitation, Elicit, ElicitationResult, MCPServer, Resolve
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel, Field
 
 from .buildplanner import BuildPlannerError, write_builds
@@ -41,15 +45,24 @@ async def _call(cmd: str, _timeout: float = 120.0, **args: Any) -> Any:
         raise ToolError(f"[{e.code}] {e}") from None
 
 
+def _tool(fn: Callable[..., Awaitable[dict[str, Any]]]) -> Callable[..., Awaitable[dict[str, Any]]]:
+    @functools.wraps(fn)
+    async def wrapper(*args: Any, **kwargs: Any) -> CallToolResult:
+        res = await fn(*args, **kwargs)
+        text = json.dumps(res, separators=(",", ":"), ensure_ascii=False, default=str)
+        return CallToolResult(content=[TextContent(type="text", text=text)], structured_content=res)
+    return mcp.tool()(wrapper)
+
+
 # --- status & builds -------------------------------------------------------
 
-@mcp.tool()
+@_tool
 async def pob_state() -> dict[str, Any]:
     """Path of Building version, current screen, and the open build (name, file, class, level, unsaved flag)."""
     return await _call("state")
 
 
-@mcp.tool()
+@_tool
 async def build_list(query: str | None = None, limit: int = 50) -> dict[str, Any]:
     """List saved builds in PoB's build folder, newest first.
 
@@ -58,7 +71,7 @@ async def build_list(query: str | None = None, limit: int = 50) -> dict[str, Any
     return await _call("build_list", query=query, limit=limit)
 
 
-@mcp.tool()
+@_tool
 async def build_open(name: str | None = None, path: str | None = None,
                      onUnsaved: Literal["save", "discard"] | None = None) -> dict[str, Any]:
     """Open a saved build in the PoB window, by name (as shown by build_list) or full path.
@@ -68,13 +81,13 @@ async def build_open(name: str | None = None, path: str | None = None,
     return await _call("build_open", name=name, path=path, onUnsaved=onUnsaved)
 
 
-@mcp.tool()
+@_tool
 async def build_new(name: str | None = None, onUnsaved: Literal["save", "discard"] | None = None) -> dict[str, Any]:
     """Start a new empty build in the PoB window."""
     return await _call("build_new", name=name, onUnsaved=onUnsaved)
 
 
-@mcp.tool()
+@_tool
 async def build_save(saveAs: str | None = None) -> dict[str, Any]:
     """Save the open build (to its file, or as a new build named `saveAs` in PoB's build folder)."""
     return await _call("build_save", saveAs=saveAs)
@@ -125,7 +138,7 @@ def _short_source(source: Any) -> str:
     return _short(source, 50)
 
 
-@mcp.tool()
+@_tool
 async def build_notes(
     consent: Annotated[ElicitationResult[NotesConsent], Resolve(_ask_notes_consent)],
     name: str | None = None,
@@ -147,14 +160,14 @@ async def build_notes(
     }
 
 
-@mcp.tool()
+@_tool
 async def build_summary() -> dict[str, Any]:
     """Overview of the open build: class, level, main skill, the sidebar stats exactly as PoB shows them,
     warnings, skill groups, tree/item/skill/config sets, and passive points used."""
     return await _call("build_summary")
 
 
-@mcp.tool()
+@_tool
 async def ui_focus(tab: Literal["tree", "skills", "items", "calcs", "config", "notes", "party", "import"]) -> dict[str, Any]:
     """Switch the PoB window to a tab."""
     return await _call("ui_focus", tab=tab)
@@ -162,14 +175,14 @@ async def ui_focus(tab: Literal["tree", "skills", "items", "calcs", "config", "n
 
 # --- stats -----------------------------------------------------------------
 
-@mcp.tool()
+@_tool
 async def stats_get(names: list[str] | None = None, actor: Literal["player", "minion"] = "player") -> dict[str, Any]:
     """Raw calculated values by output name (e.g. ["Life", "FireResist", "TotalDPS", "MainHand"]).
     Without names, returns the sidebar plus headline stats. Use stats_search to discover names."""
     return await _call("stats_get", names=names, actor=actor)
 
 
-@mcp.tool()
+@_tool
 async def stats_search(pattern: str, actor: Literal["player", "minion"] = "player", limit: int = 100) -> dict[str, Any]:
     """Find calculated output values whose name contains `pattern` (case-insensitive), e.g. "Ignite" or "Resist"."""
     return await _call("stats_search", pattern=pattern, actor=actor, limit=limit)
@@ -177,13 +190,13 @@ async def stats_search(pattern: str, actor: Literal["player", "minion"] = "playe
 
 # --- passive tree -----------------------------------------------------------
 
-@mcp.tool()
+@_tool
 async def tree_get() -> dict[str, Any]:
     """Allocated passive tree: keystones, notables, ascendancy nodes, jewel sockets, and points used."""
     return await _call("tree_get")
 
 
-@mcp.tool()
+@_tool
 async def tree_search(query: str, type: Literal["Normal", "Notable", "Keystone", "Socket"] | None = None,
                       allocated: bool | None = None, limit: int = 15) -> dict[str, Any]:
     """Search passive nodes by name or stat text. Returns id, name, type, stats, whether allocated,
@@ -191,14 +204,14 @@ async def tree_search(query: str, type: Literal["Normal", "Notable", "Keystone",
     return await _call("tree_search", query=query, type=type, allocated=allocated, limit=limit)
 
 
-@mcp.tool()
+@_tool
 async def tree_path_to(node: str, reveal: bool = True) -> dict[str, Any]:
     """Allocate the shortest path to a passive node (name or id), like clicking it in PoB.
     Returns the path taken, points spent and the stat changes."""
     return await _call("tree_path_to", node=node, reveal=reveal)
 
 
-@mcp.tool()
+@_tool
 async def tree_allocate(nodes: list[str], preview: bool = False, reveal: bool = True) -> dict[str, Any]:
     """Allocate one or more passive nodes (names or ids). Paths are shared between targets (the target that is
     currently cheapest to reach goes first), so it never costs more points than pathing to each in turn and
@@ -207,7 +220,7 @@ async def tree_allocate(nodes: list[str], preview: bool = False, reveal: bool = 
     return await _call("tree_allocate", nodes=nodes, preview=preview, reveal=reveal)
 
 
-@mcp.tool()
+@_tool
 async def tree_deallocate(nodes: list[str], reveal: bool = True) -> dict[str, Any]:
     """Deallocate passive nodes (names or ids). Nodes that depend on them are removed too, as in PoB."""
     return await _call("tree_deallocate", nodes=nodes, reveal=reveal)
@@ -215,13 +228,13 @@ async def tree_deallocate(nodes: list[str], reveal: bool = True) -> dict[str, An
 
 # --- skills & items -----------------------------------------------------------
 
-@mcp.tool()
+@_tool
 async def skills_list() -> dict[str, Any]:
     """Skill groups of the open build with their gems (level, quality, support or not) and which group is main."""
     return await _call("skills_list")
 
 
-@mcp.tool()
+@_tool
 async def skill_group_add(gems: list[dict[str, Any]], label: str | None = None, makeMain: bool = False,
                           reveal: bool = True) -> dict[str, Any]:
     """Add a skill group. gems: [{"name": "Shockwave Totem", "level": 10, "quality": 0}, {"name": "<support>"}];
@@ -229,7 +242,7 @@ async def skill_group_add(gems: list[dict[str, Any]], label: str | None = None, 
     return await _call("skill_group_add", gems=gems, label=label, makeMain=makeMain, reveal=reveal)
 
 
-@mcp.tool()
+@_tool
 async def skill_group_edit(groups: list[str], enabled: bool | None = None, includeInFullDPS: bool | None = None,
                            label: str | None = None) -> dict[str, Any]:
     """Edit skill groups (by active skill name or group index, see skills_list): enabled, "Include in Full DPS",
@@ -237,7 +250,7 @@ async def skill_group_edit(groups: list[str], enabled: bool | None = None, inclu
     return await _call("skill_group_edit", groups=groups, enabled=enabled, includeInFullDPS=includeInFullDPS, label=label)
 
 
-@mcp.tool()
+@_tool
 async def main_skill_set(skill: str | None = None, group: int | None = None, activeSkill: str | None = None,
                          statSet: str | None = None, part: str | None = None, stages: int | None = None) -> dict[str, Any]:
     """Choose the main skill, like PoB's sidebar dropdowns: by skill name (`skill`) or skill group index (`group`),
@@ -248,7 +261,7 @@ async def main_skill_set(skill: str | None = None, group: int | None = None, act
                        part=part, stages=stages)
 
 
-@mcp.tool()
+@_tool
 async def build_set(name: str | None = None, cls: str | None = None, ascendancy: str | None = None,
                     level: int | None = None, levelAuto: bool | None = None, resetTree: bool = False) -> dict[str, Any]:
     """Change build name, class (`cls`), ascendancy or character level. Setting level switches to manual levels;
@@ -258,7 +271,7 @@ async def build_set(name: str | None = None, cls: str | None = None, ascendancy:
                        levelAuto=levelAuto, resetTree=resetTree)
 
 
-@mcp.tool()
+@_tool
 async def item_add(text: str, equip: bool = True, slots: dict[str, str] | None = None,
                    reveal: bool = True) -> dict[str, Any]:
     """Add item(s) from pasted text to the build and equip them in the active item set (equip=False only adds
@@ -266,20 +279,20 @@ async def item_add(text: str, equip: bool = True, slots: dict[str, str] | None =
     return await _call("item_add", text=text, equip=equip, slots=slots, reveal=reveal)
 
 
-@mcp.tool()
+@_tool
 async def items_equipped(full: bool = False) -> dict[str, Any]:
     """Items equipped in the active item set, per slot, with their mods. full=True adds the raw item text."""
     return await _call("items_equipped", full=full)
 
 
-@mcp.tool()
+@_tool
 async def item_parse(text: str) -> dict[str, Any]:
     """Parse pasted item text (one or many items, as copied in game with Ctrl+C) without changing the build.
     Returns each item's base, rarity, requirements, mods and the slot it would go in."""
     return await _call("item_parse", text=text)
 
 
-@mcp.tool()
+@_tool
 async def gear_compare(text: str, act: int | None = None, level: int | None = None,
                        config: dict[str, Any] | None = None, slots: dict[str, str] | None = None,
                        persist: bool = False) -> dict[str, Any]:
@@ -296,7 +309,7 @@ async def gear_compare(text: str, act: int | None = None, level: int | None = No
 
 # --- config -------------------------------------------------------------------
 
-@mcp.tool()
+@_tool
 async def config_list(query: str | None = None, section: str | None = None, visibleOnly: bool = True,
                       changedOnly: bool = False, limit: int = 80) -> dict[str, Any]:
     """Configuration options (the Configuration tab): var, label, type, value, default, list options.
@@ -305,7 +318,7 @@ async def config_list(query: str | None = None, section: str | None = None, visi
                        changedOnly=changedOnly, limit=limit)
 
 
-@mcp.tool()
+@_tool
 async def config_set(values: dict[str, Any], reveal: bool = True) -> dict[str, Any]:
     """Set configuration options, e.g. {"enemyIsBoss": "Pinnacle", "conditionStationary": true}.
     Use the var names and option values from config_list. "customMods" sets the custom modifiers text."""
@@ -314,7 +327,7 @@ async def config_set(values: dict[str, Any], reveal: bool = True) -> dict[str, A
 
 # --- analysis (never changes the build) -----------------------------------------
 
-@mcp.tool()
+@_tool
 async def build_simulate(addNodes: list[str] | None = None, removeNodes: list[str] | None = None,
                          equip: str | None = None, slots: dict[str, str] | None = None, toggle: list[str] | None = None,
                          config: dict[str, Any] | None = None, act: int | None = None, level: int | None = None,
@@ -328,7 +341,7 @@ async def build_simulate(addNodes: list[str] | None = None, removeNodes: list[st
                        toggle=toggle, config=config, act=act, level=level, stats=stats)
 
 
-@mcp.tool()
+@_tool
 async def affix_rank(focus: Literal["dps", "defence", "both"] = "both", slot: str | None = None,
                      lines: list[str] | None = None) -> dict[str, Any]:
     """Rank common affixes by what one typical high-tier roll of each is worth to this build, as % DPS and % EHP.
@@ -338,7 +351,7 @@ async def affix_rank(focus: Literal["dps", "defence", "both"] = "both", slot: st
     return await _call("affix_rank", focus=focus, slot=slot, lines=lines)
 
 
-@mcp.tool()
+@_tool
 async def anoint_rank(focus: Literal["dps", "defence", "both"] = "dps", limit: int = 15,
                       slot: str = "Amulet") -> dict[str, Any]:
     """Rank every anointable notable by what it would add if anointed on the amulet (% DPS / % EHP), with the
@@ -346,14 +359,14 @@ async def anoint_rank(focus: Literal["dps", "defence", "both"] = "dps", limit: i
     return await _call("anoint_rank", _timeout=310, focus=focus, limit=limit, slot=slot)
 
 
-@mcp.tool()
+@_tool
 async def ailment_stats() -> dict[str, Any]:
     """The main skill's ailments (ignite, poison, bleed, shock, chill, freeze, electrocute, pin, stun, daze):
     which it can inflict and PoB's calculated chances, magnitudes and DPS for each."""
     return await _call("ailment_stats")
 
 
-@mcp.tool()
+@_tool
 async def build_issues(act: int | None = None, level: int | None = None) -> dict[str, Any]:
     """Severity-ranked problems with the open build: PoB's own warnings, uncapped/negative resistances, unmet
     attribute requirements, over-reserved spirit/mana, no main-skill damage, low life pool, items and gems above
@@ -365,27 +378,27 @@ async def build_issues(act: int | None = None, level: int | None = None) -> dict
 # --- snapshots, edit batches, import/export --------------------------------------
 
 
-@mcp.tool()
+@_tool
 async def snapshot_create(name: str) -> dict[str, Any]:
     """Save a named snapshot of the open build (stored by pob-mcp, separate from the build file). Use before
     larger changes so they can be rolled back."""
     return await _call("snapshot_create", name=name)
 
 
-@mcp.tool()
+@_tool
 async def snapshot_list(all: bool = False) -> dict[str, Any]:
     """Snapshots of the open build (all=True: every build), with time, level, Life and Full DPS."""
     return await _call("snapshot_list", all=all)
 
 
-@mcp.tool()
+@_tool
 async def snapshot_restore(name: str) -> dict[str, Any]:
     """Restore the open build to a snapshot. The current state is snapshotted first, so this can be undone.
     The build is left unsaved."""
     return await _call("snapshot_restore", name=name)
 
 
-@mcp.tool()
+@_tool
 async def build_edit_batch(ops: list[dict[str, Any]], atomic: bool = True) -> dict[str, Any]:
     """Apply several build edits in order: ops = [{"cmd": "tree_path_to", "args": {"node": "Refocus"}}, ...].
     Allowed cmds: tree_path_to, tree_allocate, tree_deallocate, skill_group_add, skill_group_edit,
@@ -394,7 +407,7 @@ async def build_edit_batch(ops: list[dict[str, Any]], atomic: bool = True) -> di
     return await _call("build_edit_batch", _timeout=310, ops=ops, atomic=atomic)
 
 
-@mcp.tool()
+@_tool
 async def build_import(code: str | None = None, url: str | None = None, xml: str | None = None,
                        name: str | None = None, onUnsaved: Literal["save", "discard"] | None = None) -> dict[str, Any]:
     """Import a build from a PoB build code, a link (pobb.in, poe.ninja, maxroll, poe2db, pastebin, rentry) or XML,
@@ -403,7 +416,7 @@ async def build_import(code: str | None = None, url: str | None = None, xml: str
     return await _call("build_import", code=code, url=url, xml=xml, name=name, onUnsaved=onUnsaved)
 
 
-@mcp.tool()
+@_tool
 async def build_export(format: Literal["code", "xml"] = "code") -> dict[str, Any]:
     """Export the open build as a PoB build code (for sharing / pobb.in) or as XML."""
     return await _call("build_export", format=format)
@@ -414,7 +427,7 @@ class ExportStage(BaseModel):
     level: int = Field(ge=1, le=100, description="character level this loadout starts at")
 
 
-@mcp.tool()
+@_tool
 async def build_export_game(name: str | None = None, loadout: str | None = None, author: str | None = None,
                             description: str | None = None,
                             parts: list[Literal["passives", "skills", "gear"]] | None = None, notes: bool = True,
@@ -460,14 +473,14 @@ async def build_export_game(name: str | None = None, loadout: str | None = None,
 
 # --- Path of Exile account & character import ----------------------------------
 
-@mcp.tool()
+@_tool
 async def account_status() -> dict[str, Any]:
     """Whether PoB is signed in to the user's Path of Exile account (for character import), and the state of
     any login in progress."""
     return await _call("account_status")
 
 
-@mcp.tool()
+@_tool
 async def account_authorize(returnUrl: bool = False, timeoutSeconds: int = 300, force: bool = False) -> dict[str, Any]:
     """Start the Path of Exile login used for character import. Path of Building opens the pathofexile.com
     authorization page in the user's browser; tell the user to sign in and press Authorize, and wait for them to
@@ -477,13 +490,13 @@ async def account_authorize(returnUrl: bool = False, timeoutSeconds: int = 300, 
     return await _call("account_authorize", returnUrl=returnUrl, timeoutSeconds=timeoutSeconds, force=force)
 
 
-@mcp.tool()
+@_tool
 async def account_logout() -> dict[str, Any]:
     """Sign PoB out of the Path of Exile account (forgets the stored tokens)."""
     return await _call("account_logout")
 
 
-@mcp.tool()
+@_tool
 async def characters_list(league: str | None = None, cached: bool = False) -> dict[str, Any]:
     """Characters on the user's Path of Exile 2 account, highest level first. Per character: name, class
     (ascendancy if chosen), level, experience, league, realm, id, and `current: true` on the character the user
@@ -493,7 +506,7 @@ async def characters_list(league: str | None = None, cached: bool = False) -> di
     return await _call("characters_list", league=league, cached=cached)
 
 
-@mcp.tool()
+@_tool
 async def character_import(name: str, target: Literal["new", "current"] = "new",
                            parts: Literal["all", "tree", "items"] = "all", overwrite: bool = False,
                            clearItems: bool = True, clearSkills: bool = True, clearJewels: bool = True,
@@ -511,7 +524,7 @@ async def character_import(name: str, target: Literal["new", "current"] = "new",
 
 # --- development --------------------------------------------------------------
 
-@mcp.tool()
+@_tool
 async def bridge_reload() -> dict[str, Any]:
     """Reload the bridge's command code (PoBMCP/Api.lua) inside PoB without restarting it. For development."""
     return await _call("reload")
